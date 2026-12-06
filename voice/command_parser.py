@@ -327,8 +327,7 @@ def _parse_scores_command(
         r"\b(?P<kind>quiz|vize|ödev|odev|lab|final)\b"
         r"(?:\s*(?P<idx>\d{1,2})\s*(?:\.|inci|nci|uncu|üncü)?)?"
         r"\s*(?:notu|puanı|puani|:|=)?\s*"
-        r"(?P<score>\d{1,3}(?:[.,]\d+)?)"
-        r"(?!\s*(?:quiz|vize|ödev|odev|lab|final|tane|adet)\b)\b"
+        r"(?P<score>\d{1,3}(?:[.,]\d+)?)\b"
     )
 
     updates: list[dict] = []
@@ -337,6 +336,12 @@ def _parse_scores_command(
         kind = _KIND_SYNONYMS.get(kind_raw, kind_raw)
         idx = int(m.group("idx")) if m.group("idx") else 1
         score_val = float(m.group("score").replace(",", "."))
+        rest = text[m.end():].strip()
+        if score_val <= 10 and re.match(
+            r"^(?:tane|adet\s+)?(?:quiz|vize|ödev|odev|lab|final)\b(?!\s*(?:notu|puanı|puani|:|=)?\s*\d)",
+            rest,
+        ):
+            continue
         if 0.0 <= score_val <= 100.0:
             updates.append({"kind": kind, "index": idx, "score": score_val})
 
