@@ -327,7 +327,8 @@ def _parse_scores_command(
         r"\b(?P<kind>quiz|vize|ödev|odev|lab|final)\b"
         r"(?:\s*(?P<idx>\d{1,2})\s*(?:\.|inci|nci|uncu|üncü)?)?"
         r"\s*(?:notu|puanı|puani|:|=)?\s*"
-        r"(?P<score>\d{1,3}(?:[.,]\d+)?)\b"
+        r"(?P<score>\d{1,3}(?:[.,]\d+)?)"
+        r"(?!\s*(?:quiz|vize|ödev|odev|lab|final|tane|adet)\b)\b"
     )
 
     updates: list[dict] = []
@@ -373,15 +374,24 @@ def parse_voice_command(raw_text: str) -> ParsedCommand:
     # 2. Ders adini (varsa) ayir
     course_name, body_norm = _extract_course_prefix(text, norm)
 
-    # 3. Sinav/quiz yapisi komutu mu?
-    struct_cmd = _parse_structure_command(text, body_norm, course_name)
-    if struct_cmd is not None:
-        return struct_cmd
-
-    # 4. Not girisi komutu mu?
-    score_cmd = _parse_scores_command(text, body_norm, course_name)
-    if score_cmd is not None:
-        return score_cmd
+    # 3. Acik yapi belirteci varsa once yapi, yoksa once not girisi kontrol et
+    has_structure_marker = any(
+        w in body_norm for w in ("var", "olacak", "yüzde", "yuzde", "%", "tane", "adet")
+    )
+    if has_structure_marker:
+        struct_cmd = _parse_structure_command(text, body_norm, course_name)
+        if struct_cmd is not None:
+            return struct_cmd
+        score_cmd = _parse_scores_command(text, body_norm, course_name)
+        if score_cmd is not None:
+            return score_cmd
+    else:
+        score_cmd = _parse_scores_command(text, body_norm, course_name)
+        if score_cmd is not None:
+            return score_cmd
+        struct_cmd = _parse_structure_command(text, body_norm, course_name)
+        if struct_cmd is not None:
+            return struct_cmd
 
     return ParsedCommand(
         intent="unknown",
