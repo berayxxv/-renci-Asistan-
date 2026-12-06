@@ -325,8 +325,8 @@ def _parse_scores_command(
 
     score_pattern = re.compile(
         r"\b(?P<kind>quiz|vize|ödev|odev|lab|final)\b"
-        r"(?:\s*(?P<idx>\d{1,2})\s*(?:\.|inci|nci|uncu|üncü)?)?"
-        r"\s*(?:notu|puanı|puani|:|=)?\s*"
+        r"(?:\s+(?P<idx>\d{1,2})(?:\s*(?:\.|inci|nci|uncu|üncü))?\b)?"
+        r"(?:\s*(?:notu|puanı|puani|:|=)\s*|\s+)"
         r"(?P<score>\d{1,3}(?:[.,]\d+)?)\b"
     )
 
