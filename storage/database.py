@@ -7,6 +7,7 @@ from pathlib import Path
 import sqlite3
 from typing import Iterator, Optional
 
+from storage.curricula import CURRICULA
 from storage.models import Course, ExamComponent, PlannerTask, Term
 
 
@@ -84,7 +85,66 @@ class DatabaseManager:
                     course_id INTEGER,
                     FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE SET NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
                 """
+            )
+
+    # ---- Uygulama Ayarlari ve Mufredat ----
+
+    def get_setting(self, key: str, default: Optional[str] = None) -> Optional[str]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT value FROM settings WHERE key = ?",
+                (key,),
+            ).fetchone()
+        return row["value"] if row is not None else default
+
+    def set_setting(self, key: str, value: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, str(value)),
+            )
+
+    def load_curriculum_profile(self, profile_key: str) -> None:
+        """Secili bolum mufredatini yukler (planlayici gorevlerini korur)."""
+        if profile_key not in CURRICULA:
+            raise ValueError(f"Bilinmeyen müfredat profili: {profile_key}")
+
+        profile = CURRICULA[profile_key]
+        with self._connect() as conn:
+            conn.execute("DELETE FROM terms")
+            for year_number, semester_name, academic_year, course_defs in profile["terms"]:
+                t_cur = conn.execute(
+                    "INSERT INTO terms (year_number, semester_name, academic_year) VALUES (?, ?, ?)",
+                    (int(year_number), semester_name, academic_year),
+                )
+                term_id = t_cur.lastrowid
+                for code, name, credits in course_defs:
+                    c_cur = conn.execute(
+                        "INSERT INTO courses (term_id, code, name, credits) VALUES (?, ?, ?, ?)",
+                        (term_id, code.strip().upper(), name.strip(), float(credits)),
+                    )
+                    course_id = c_cur.lastrowid
+                    conn.execute(
+                        "INSERT INTO exam_components (course_id, kind, title, weight, score) "
+                        "VALUES (?, 'vize', 'Vize', 40.0, NULL)",
+                        (course_id,),
+                    )
+                    conn.execute(
+                        "INSERT INTO exam_components (course_id, kind, title, weight, score) "
+                        "VALUES (?, 'final', 'Final', 60.0, NULL)",
+                        (course_id,),
+                    )
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES ('active_curriculum', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (profile_key,),
             )
 
     # ---- Donem Islemleri ----
@@ -374,6 +434,8 @@ class DatabaseManager:
 
     def seed_sample_data_if_empty(self) -> None:
         """Veritabani bossa Gazi Universitesi muhendislik ornek verilerini yukler."""
+        if self.get_setting("active_curriculum") is None:
+            self.set_setting("active_curriculum", "custom")
         if self.get_terms():
             return
 
