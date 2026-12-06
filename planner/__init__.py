@@ -2,6 +2,10 @@
 """Gunluk planlayici is mantigi ve arayuz bilesenleri."""
 
 from planner.planner_service import PlannerService
-from planner.planner_view import PlannerFrame
+
+try:
+    from planner.planner_view import PlannerFrame
+except ImportError:
+    PlannerFrame = None  # type: ignore[assignment]
 
 __all__ = ["PlannerService", "PlannerFrame"]
