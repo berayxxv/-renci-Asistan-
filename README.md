@@ -12,7 +12,7 @@ Gazi Üniversitesi öğrencileri için Python ve CustomTkinter ile geliştirilmi
 - **Sakin ve Modern Arayüz:** Koyu ve Açık tema desteğiyle göz yormayan Gazi laciverti & arduvaz tasarımı.
 
 ## Kurulum ve Çalıştırma (VS Code)
-1. Klasörü VS Code ile açın (`C:\Users\Beray\.gemini\antigravity\scratch\gazi-ogrenci-asistani`).
+1. Klasörü VS Code ile açın (`C:\python\gazi-ogrenci-asistani`).
 2. Sanal ortam zaten `.venv` içinde hazırdır. Gerekirse bağımlılıkları kurmak için:
    ```powershell
    .\.venv\Scripts\pip.exe install -r requirements.txt
