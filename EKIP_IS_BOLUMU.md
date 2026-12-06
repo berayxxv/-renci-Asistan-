@@ -6,7 +6,7 @@ Proje, 6 ekip üyesinin her birinin bağımsız bir modülden sorumlu olduğu ve
 
 | Ekip Üyesi | Sorumlu Olduğu Modül | Dosyalar |
 | :--- | :--- | :--- |
-| **Beray** | Veri Modelleri & SQLite Veritabanı | `storage/__init__.py`, `storage/models.py`, `storage/database.py`, `requirements.txt`, `.gitignore` |
+| **Beray** | Veri Modelleri, SQLite & Müfredat Şablonları | `storage/__init__.py`, `storage/models.py`, `storage/database.py`, `storage/curricula.py`, `requirements.txt`, `.gitignore` |
 | **Ali** | Gazi Not Kuralları & Ortalama Motoru | `core/__init__.py`, `core/gazi_rules.py`, `core/calculator.py` |
 | **Azra** | Türkçe Sesli Komut & Ayrıştırıcı | `voice/__init__.py`, `voice/command_parser.py`, `voice/speech_engine.py` |
 | **Yağmur** | Günlük Planlayıcı Servisi & Ekranı | `planner/__init__.py`, `planner/planner_service.py`, `planner/planner_view.py` |
@@ -18,7 +18,7 @@ Proje, 6 ekip üyesinin her birinin bağımsız bir modülden sorumlu olduğu ve
 ## Sunumda Hoca Sorarsa Kim Neyi Nasıl Anlatacak?
 
 1. **Beray (Veritabanı ve Veri Modelleri):**
-   - *"Uygulamadaki tüm dönem, ders, sınav/quiz kalemleri ve günlük görevleri Python'ın yerleşik `sqlite3` modülüyle kalıcı olarak sakladım. `storage/models.py` içinde `Term`, `Course`, `ExamComponent` ve `PlannerTask` veri sınıflarını kurdum; `DatabaseManager` içinde yabancı anahtar (`ON DELETE CASCADE`) ile veri bütünlüğünü sağladım."*
+   - *"Uygulamadaki tüm dönem, ders, sınav/quiz kalemleri ve günlük görevleri Python'ın yerleşik `sqlite3` modülüyle kalıcı olarak sakladım. `storage/models.py` içinde veri sınıflarını, `storage/curricula.py` içinde Gazi EEM (%100/%30), Makina ve Endüstri Mühendisliği 240 AKTS müfredat profillerini ve `DatabaseManager` içinde yabancı anahtar (`ON DELETE CASCADE`) ile veri bütünlüğünü sağladım."*
 
 2. **Ali (Gazi Not Sistemi ve Hesaplama Motoru):**
    - *"Gazi Üniversitesi yönetmeliğine göre `AA` (4.00) – `FF` (0.00) harf notu tablosunu `core/gazi_rules.py` içinde tanımladım; 40 altı doğrudan `FF`, `DC`/`DD` için `2.00` koşullu geçer kuralını ekledim. `core/calculator.py` içinde kredi ağırlıklı **DNO**, Güz+Bahar birleşik **Sene Sonu**, **GANO** ve ara notlara göre finalden alınması gereken minimum puanı (`calculate_required_final`) hesapladım."*

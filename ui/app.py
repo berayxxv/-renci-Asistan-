@@ -7,6 +7,7 @@ import customtkinter as ctk
 
 from planner.planner_service import PlannerService
 from planner.planner_view import PlannerFrame
+from storage.curricula import CURRICULA, CURRICULUM_PROFILES
 from storage.database import DatabaseManager
 from ui.courses_view import CoursesFrame
 from ui.dashboard_view import DashboardFrame
@@ -98,6 +99,49 @@ class GaziAssistantApp(ctk.CTk):
             btn.grid(row=idx, column=0, sticky="ew", padx=14, pady=4)
             self.nav_buttons[key] = btn
 
+        # Bolum / Mufredat secici
+        curr_box = ctk.CTkFrame(
+            sidebar,
+            fg_color=THEME["BG_CARD"],
+            border_width=1,
+            border_color=THEME["BORDER"],
+            corner_radius=10,
+        )
+        curr_box.grid(row=4, column=0, sticky="ew", padx=14, pady=(14, 4))
+        curr_box.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            curr_box,
+            text="Bölüm / Müfredat",
+            font=self._font(12, "bold"),
+            text_color=THEME["TEXT_PRIMARY"],
+        ).grid(row=0, column=0, sticky="w", padx=10, pady=(10, 4))
+
+        self._label_to_profile = {label: key for key, label in CURRICULUM_PROFILES}
+        self._profile_to_label = {key: label for key, label in CURRICULUM_PROFILES}
+
+        self.curriculum_menu = ctk.CTkOptionMenu(
+            curr_box,
+            values=[label for _, label in CURRICULUM_PROFILES],
+            fg_color=THEME["BG_CARD_ALT"],
+            button_color=THEME["ACCENT"],
+            text_color=THEME["TEXT_PRIMARY"],
+            font=self._font(11),
+        )
+        active_key = self.db.get_setting("active_curriculum", "custom") or "custom"
+        self.curriculum_menu.set(self._profile_to_label.get(active_key, "Özelleştirilmiş"))
+        self.curriculum_menu.grid(row=1, column=0, sticky="ew", padx=10, pady=(0, 8))
+
+        ctk.CTkButton(
+            curr_box,
+            text="Müfredatı Yükle",
+            height=30,
+            fg_color=THEME["ACCENT"],
+            hover_color=THEME["ACCENT_HOVER"],
+            font=self._font(12, "bold"),
+            command=self._confirm_load_curriculum,
+        ).grid(row=2, column=0, sticky="ew", padx=10, pady=(0, 10))
+
         # Alt kisim: Tema anahtari ve bilgi
         footer = ctk.CTkFrame(sidebar, fg_color="transparent")
         footer.grid(row=6, column=0, sticky="ew", padx=18, pady=18)
@@ -146,6 +190,71 @@ class GaziAssistantApp(ctk.CTk):
             theme=THEME,
             on_data_changed=self.refresh_all,
         )
+
+    def _confirm_load_curriculum(self) -> None:
+        selected_label = self.curriculum_menu.get()
+        profile_key = self._label_to_profile.get(selected_label)
+        if not profile_key or profile_key not in CURRICULA:
+            return
+
+        info = CURRICULA[profile_key]
+        win = ctk.CTkToplevel(self)
+        win.title("Müfredatı Yükle")
+        win.geometry("420x210")
+        win.grab_set()
+
+        ctk.CTkLabel(
+            win,
+            text=info["name"],
+            font=self._font(15, "bold"),
+            text_color=THEME["TEXT_PRIMARY"],
+        ).pack(anchor="w", padx=20, pady=(16, 4))
+
+        ctk.CTkLabel(
+            win,
+            text=(
+                "Seçili müfredat yüklensin mi?\n"
+                "Mevcut dönem ve dersler bu müfredatla değiştirilir,\n"
+                "günlük planlayıcı görevleriniz korunur."
+            ),
+            font=self._font(12),
+            text_color=THEME["TEXT_SECONDARY"],
+            justify="left",
+        ).pack(anchor="w", padx=20, pady=(0, 16))
+
+        btn_row = ctk.CTkFrame(win, fg_color="transparent")
+        btn_row.pack(fill="x", padx=20, pady=(0, 14))
+
+        def _apply() -> None:
+            self.db.load_curriculum_profile(profile_key)
+            courses_view = self.views.get("courses")
+            if courses_view is not None:
+                courses_view.selected_term_id = None
+                courses_view.selected_course_id = None
+            win.destroy()
+            self.refresh_all()
+            self.show_view("courses")
+
+        ctk.CTkButton(
+            btn_row,
+            text="Vazgeç",
+            width=100,
+            fg_color="transparent",
+            border_width=1,
+            border_color=THEME["BORDER"],
+            text_color=THEME["TEXT_PRIMARY"],
+            command=win.destroy,
+        ).pack(side="right", padx=(8, 0))
+
+        ctk.CTkButton(
+            btn_row,
+            text="Evet, Yükle",
+            width=120,
+            fg_color=THEME["ACCENT"],
+            hover_color=THEME["ACCENT_HOVER"],
+            font=self._font(12, "bold"),
+            command=_apply,
+        ).pack(side="right")
 
     def _toggle_appearance(self) -> None:
         mode = "light" if self.theme_switch.get() == 1 else "dark"

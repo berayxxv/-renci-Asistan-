@@ -14,6 +14,7 @@ from core.calculator import (
 )
 from core.gazi_rules import is_conditional_passed, score_to_grade_info
 from planner.planner_service import PlannerService
+from storage.curricula import CURRICULA, CURRICULUM_PROFILES
 from storage.database import DatabaseManager
 from storage.models import ExamComponent
 from voice.command_parser import parse_voice_command
@@ -180,6 +181,49 @@ class TestPlannerService(unittest.TestCase):
 
             svc.remove_task(t2.id)
             self.assertEqual(len(svc.get_daily_tasks(today)), 1)
+        finally:
+            if os.path.exists(db_path):
+                os.remove(db_path)
+
+
+class TestCurricula(unittest.TestCase):
+    def test_all_profiles_and_ects_totals(self) -> None:
+        keys = [k for k, _ in CURRICULUM_PROFILES]
+        self.assertEqual(keys, ["custom", "eem_100", "eem_30", "makine", "endustri"])
+
+        for key in ("eem_100", "eem_30", "makine", "endustri"):
+            terms = CURRICULA[key]["terms"]
+            self.assertEqual(len(terms), 8, f"{key} 8 dönem içermeli")
+            total_ects = 0.0
+            for _, _, _, courses in terms:
+                term_ects = sum(c[2] for c in courses)
+                self.assertEqual(term_ects, 30.0, f"{key} dönem AKTS toplamı 30 olmalı")
+                total_ects += term_ects
+            self.assertEqual(total_ects, 240.0)
+
+    def test_load_curriculum_preserves_tasks(self) -> None:
+        fd, db_path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        try:
+            db = DatabaseManager(db_path=db_path)
+            db.add_task(date.today().isoformat(), "Kişisel görev korunmalı")
+
+            db.load_curriculum_profile("eem_100")
+            self.assertEqual(db.get_setting("active_curriculum"), "eem_100")
+            self.assertEqual(len(db.get_terms()), 8)
+            courses_100 = db.get_all_courses()
+            self.assertGreaterEqual(len(courses_100), 40)
+            self.assertIsNotNone(db.find_course_by_name("EEE221"))
+
+            db.load_curriculum_profile("eem_30")
+            self.assertEqual(db.get_setting("active_curriculum"), "eem_30")
+            self.assertEqual(len(db.get_terms()), 8)
+            self.assertIsNotNone(db.find_course_by_name("EEM222"))
+
+            # Planlayici gorevleri korunmus olmali
+            tasks = db.get_tasks_by_date(date.today().isoformat())
+            self.assertEqual(len(tasks), 1)
+            self.assertEqual(tasks[0].title, "Kişisel görev korunmalı")
         finally:
             if os.path.exists(db_path):
                 os.remove(db_path)

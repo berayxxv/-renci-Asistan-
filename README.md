@@ -3,6 +3,7 @@
 Gazi Üniversitesi öğrencileri için Python ve CustomTkinter ile geliştirilmiş, **6 kişilik modüler ekip çalışması** olarak tasarlanmış masaüstü öğrenci asistanı uygulamasıdır.
 
 ## Özellikler
+- **Gazi Üniversitesi Müfredat Seçici:** Sol menüden **Özelleştirilmiş**, **Gazi EEM (%100 İng.)**, **Gazi EEM (%30 İng.)**, **Gazi Makina Müh.** veya **Gazi Endüstri Müh.** (8 dönem, 240 AKTS) profillerini tek tıkla yükleyip düzenleyebilme.
 - **Gazi Üniversitesi Not Sistemi:** Mutlak değerlendirme ölçeği (`AA`–`FF`), koşullu geçer (`DC`/`DD` için `2.00` barajı) ve 40 altı doğrudan `FF` kuralı.
 - **Kapsamlı Ortalama Takibi:** Dönem Sonu (**DNO**), Güz + Bahar birleşik **Sene Sonu Ortalaması** ve Genel Ortalama (**GANO**).
 - **Final Hedef Hesaplayıcı:** Girilen vize, quiz, ödev ve lab notlarına göre final sınavından her harf notu (`DD`–`AA`) veya özel puan hedefi için alınması gereken minimum notu hesaplar.
