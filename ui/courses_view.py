@@ -7,6 +7,7 @@ from typing import Callable, Optional
 import customtkinter as ctk
 
 from core.calculator import calculate_required_final, evaluate_course
+from storage.curricula import CURRICULA
 from storage.database import DatabaseManager
 from storage.models import Course, ExamComponent, Term
 from voice.command_parser import parse_voice_command
@@ -79,6 +80,14 @@ class CoursesFrame(ctk.CTkFrame):
             text_color=self.theme["TEXT_PRIMARY"],
         ).grid(row=0, column=0, sticky="w")
 
+        self.curriculum_badge_lbl = ctk.CTkLabel(
+            term_top,
+            text="Müfredat: Özelleştirilmiş",
+            font=self._font(11),
+            text_color=self.theme["ACCENT"],
+        )
+        self.curriculum_badge_lbl.grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 0))
+
         ctk.CTkButton(
             term_top,
             text="+ Dönem",
@@ -113,20 +122,34 @@ class CoursesFrame(ctk.CTkFrame):
         left_actions.grid(row=3, column=0, sticky="ew", padx=12, pady=(4, 12))
         left_actions.grid_columnconfigure(0, weight=1)
         left_actions.grid_columnconfigure(1, weight=1)
+        left_actions.grid_columnconfigure(2, weight=1)
 
         ctk.CTkButton(
             left_actions,
-            text="+ Ders Ekle",
+            text="+ Ekle",
             height=34,
             fg_color=self.theme["ACCENT"],
             hover_color=self.theme["ACCENT_HOVER"],
             font=self._font(12, "bold"),
             command=self._open_add_course_dialog,
-        ).grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        ).grid(row=0, column=0, sticky="ew", padx=(0, 3))
 
         ctk.CTkButton(
             left_actions,
-            text="Dersi Sil",
+            text="Düzenle",
+            height=34,
+            fg_color=self.theme["BG_CARD_ALT"],
+            hover_color=self.theme["ACCENT_SOFT"],
+            text_color=self.theme["TEXT_PRIMARY"],
+            border_width=1,
+            border_color=self.theme["BORDER"],
+            font=self._font(12),
+            command=self._open_edit_course_dialog,
+        ).grid(row=0, column=1, sticky="ew", padx=3)
+
+        ctk.CTkButton(
+            left_actions,
+            text="Sil",
             height=34,
             fg_color="transparent",
             hover_color=self.theme["DANGER_BG"],
@@ -135,7 +158,7 @@ class CoursesFrame(ctk.CTkFrame):
             text_color=self.theme["DANGER"],
             font=self._font(12),
             command=self._delete_selected_course,
-        ).grid(row=0, column=1, sticky="ew", padx=(4, 0))
+        ).grid(row=0, column=2, sticky="ew", padx=(3, 0))
 
         # ---- Sag Panel: Ders Detaylari, Sesli Giris ve Final Hedefi ----
         right_panel = ctk.CTkScrollableFrame(self, fg_color="transparent")
@@ -373,6 +396,10 @@ class CoursesFrame(ctk.CTkFrame):
     # ---- Veri Yukleme & Secim ----
 
     def refresh(self) -> None:
+        active_key = self.db.get_setting("active_curriculum", "custom") or "custom"
+        active_name = CURRICULA.get(active_key, {}).get("name", "Özelleştirilmiş")
+        self.curriculum_badge_lbl.configure(text=f"Müfredat: {active_name}")
+
         self.terms = self.db.get_terms()
         if not self.terms:
             self.term_menu.configure(values=["Dönem yok"])
@@ -387,7 +414,7 @@ class CoursesFrame(ctk.CTkFrame):
         self.term_menu.configure(values=labels)
 
         if self.selected_term_id is None or not any(t.id == self.selected_term_id for t in self.terms):
-            self.selected_term_id = self.terms[-1].id
+            self.selected_term_id = self.terms[0].id
 
         active_term = next(t for t in self.terms if t.id == self.selected_term_id)
         self.term_menu.set(active_term.label)
@@ -908,6 +935,50 @@ class CoursesFrame(ctk.CTkFrame):
                 self.on_data_changed()
 
         ctk.CTkButton(win, text="Dersi Kaydet", fg_color=self.theme["ACCENT"], command=_submit).pack(pady=16)
+
+    def _open_edit_course_dialog(self) -> None:
+        if self.selected_course_id is None:
+            return
+        course = self.db.get_course(self.selected_course_id)
+        if course is None:
+            return
+
+        win = ctk.CTkToplevel(self)
+        win.title("Dersi Düzenle")
+        win.geometry("360x265")
+        win.grab_set()
+
+        ctk.CTkLabel(win, text="Ders Kodu:", font=self._font(12)).pack(anchor="w", padx=18, pady=(14, 2))
+        code_entry = ctk.CTkEntry(win)
+        code_entry.insert(0, course.code)
+        code_entry.pack(fill="x", padx=18)
+
+        ctk.CTkLabel(win, text="Ders Adı:", font=self._font(12)).pack(anchor="w", padx=18, pady=(10, 2))
+        name_entry = ctk.CTkEntry(win)
+        name_entry.insert(0, course.name)
+        name_entry.pack(fill="x", padx=18)
+
+        ctk.CTkLabel(win, text="Kredi / AKTS:", font=self._font(12)).pack(anchor="w", padx=18, pady=(10, 2))
+        cred_entry = ctk.CTkEntry(win)
+        cred_entry.insert(0, f"{course.credits:g}")
+        cred_entry.pack(fill="x", padx=18)
+
+        def _submit() -> None:
+            name = name_entry.get().strip()
+            if not name:
+                return
+            code = code_entry.get().strip() or course.code
+            try:
+                credits = max(0.5, float(cred_entry.get().replace(",", ".").strip() or course.credits))
+            except ValueError:
+                credits = course.credits
+            self.db.update_course(course.id, code, name, credits)
+            win.destroy()
+            self.refresh()
+            if self.on_data_changed:
+                self.on_data_changed()
+
+        ctk.CTkButton(win, text="Değişiklikleri Kaydet", fg_color=self.theme["ACCENT"], command=_submit).pack(pady=16)
 
     def _delete_selected_course(self) -> None:
         if self.selected_course_id is None:
