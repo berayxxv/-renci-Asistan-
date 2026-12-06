@@ -14,6 +14,10 @@ def main() -> None:
         sys.exit(1)
 
     app = GaziAssistantApp()
+    app.lift()
+    app.attributes("-topmost", True)
+    app.after(300, lambda: app.attributes("-topmost", False))
+    app.focus_force()
     app.mainloop()
 
 
