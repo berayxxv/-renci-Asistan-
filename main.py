@@ -1768,3 +1768,781 @@ class PlanlayiciEkrani(_BASE_FRAME):
                 text_color=self.tema["DANGER"], font=self._yazi(12),
                 command=lambda gid=g["id"]: self._gorev_sil(gid),
             ).grid(row=0, column=4, padx=(4, 10))
+
+
+# ==============================================================================
+# BÖLÜM 5 — SELEN: DERSLER, NOT GİRİŞİ, SESLİ KOMUT VE FİNAL HEDEF EKRANI
+# ==============================================================================
+
+TUR_SECENEKLERI = {"quiz": "Quiz", "vize": "Vize", "odev": "Ödev", "lab": "Lab", "final": "Final"}
+ETIKETTEN_TUR = {v: k for k, v in TUR_SECENEKLERI.items()}
+
+
+class DerslerEkrani(_BASE_FRAME):
+    """Dönem/ders yönetimi, sesli komut girişi ve final hedef hesaplama ekranı."""
+
+    def __init__(self, master, db, ses_dinleyici, tema, degisim_cb=None):
+        super().__init__(master, fg_color="transparent")
+        self.db = db
+        self.ses = ses_dinleyici
+        self.tema = tema
+        self.degisim_cb = degisim_cb
+
+        self.donemler = []
+        self.secili_donem_id = None
+        self.secili_ders_id = None
+        self.satirlar = []
+        self._dinleniyor = False
+
+        self._ekrani_kur()
+        self.yenile()
+
+    def _yazi(self, boyut, kalin=False):
+        return ctk.CTkFont(
+            family=self.tema["FONT_FAMILY"],
+            size=boyut,
+            weight="bold" if kalin else "normal",
+        )
+
+    def _ekrani_kur(self):
+        self.grid_columnconfigure(0, weight=0, minsize=310)
+        self.grid_columnconfigure(1, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        # ---- Sol Panel: Dönem ve Ders Listesi ----
+        sol = ctk.CTkFrame(
+            self, fg_color=self.tema["BG_CARD"],
+            border_width=1, border_color=self.tema["BORDER"], corner_radius=12,
+        )
+        sol.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
+        sol.grid_columnconfigure(0, weight=1)
+        sol.grid_rowconfigure(2, weight=1)
+
+        ust = ctk.CTkFrame(sol, fg_color="transparent")
+        ust.grid(row=0, column=0, sticky="ew", padx=12, pady=(12, 8))
+        ust.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            ust, text="Dönem & Dersler",
+            font=self._yazi(16, True), text_color=self.tema["TEXT_PRIMARY"],
+        ).grid(row=0, column=0, sticky="w")
+
+        ctk.CTkButton(
+            ust, text="+ Dönem", width=74, height=28,
+            fg_color=self.tema["BG_CARD_ALT"], hover_color=self.tema["ACCENT_SOFT"],
+            text_color=self.tema["TEXT_PRIMARY"], border_width=1, border_color=self.tema["BORDER"],
+            font=self._yazi(12), command=self._donem_ekle_penceresi,
+        ).grid(row=0, column=1, sticky="e")
+
+        self.mufredat_etiketi = ctk.CTkLabel(
+            ust, text="Müfredat: Özelleştirilmiş",
+            font=self._yazi(11), text_color=self.tema["ACCENT"],
+        )
+        self.mufredat_etiketi.grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 0))
+
+        self.donem_secici = ctk.CTkOptionMenu(
+            sol, values=["Dönem yok"], command=self._donem_secildi,
+            fg_color=self.tema["BG_CARD_ALT"], button_color=self.tema["ACCENT"],
+            text_color=self.tema["TEXT_PRIMARY"], font=self._yazi(12, True),
+        )
+        self.donem_secici.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 8))
+
+        self.ders_listesi_kutusu = ctk.CTkScrollableFrame(sol, fg_color="transparent")
+        self.ders_listesi_kutusu.grid(row=2, column=0, sticky="nsew", padx=6, pady=(0, 6))
+        self.ders_listesi_kutusu.grid_columnconfigure(0, weight=1)
+
+        alt_butonlar = ctk.CTkFrame(sol, fg_color="transparent")
+        alt_butonlar.grid(row=3, column=0, sticky="ew", padx=12, pady=(4, 12))
+        alt_butonlar.grid_columnconfigure((0, 1, 2), weight=1)
+
+        ctk.CTkButton(
+            alt_butonlar, text="+ Ekle", height=34,
+            fg_color=self.tema["ACCENT"], hover_color=self.tema["ACCENT_HOVER"],
+            font=self._yazi(12, True), command=self._ders_ekle_penceresi,
+        ).grid(row=0, column=0, sticky="ew", padx=(0, 3))
+
+        ctk.CTkButton(
+            alt_butonlar, text="Düzenle", height=34,
+            fg_color=self.tema["BG_CARD_ALT"], hover_color=self.tema["ACCENT_SOFT"],
+            text_color=self.tema["TEXT_PRIMARY"], border_width=1, border_color=self.tema["BORDER"],
+            font=self._yazi(12), command=self._ders_duzenle_penceresi,
+        ).grid(row=0, column=1, sticky="ew", padx=3)
+
+        ctk.CTkButton(
+            alt_butonlar, text="Sil", height=34,
+            fg_color="transparent", hover_color=self.tema["DANGER_BG"],
+            border_width=1, border_color=self.tema["DANGER"],
+            text_color=self.tema["DANGER"], font=self._yazi(12),
+            command=self._secili_dersi_sil,
+        ).grid(row=0, column=2, sticky="ew", padx=(3, 0))
+
+        # ---- Sağ Panel: Ders Detayı, Sesli Komut ve Final Hesabı ----
+        sag = ctk.CTkScrollableFrame(self, fg_color="transparent")
+        sag.grid(row=0, column=1, sticky="nsew")
+        sag.grid_columnconfigure(0, weight=1)
+
+        baslik_karti = ctk.CTkFrame(
+            sag, fg_color=self.tema["BG_CARD"],
+            border_width=1, border_color=self.tema["BORDER"], corner_radius=12,
+        )
+        baslik_karti.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        baslik_karti.grid_columnconfigure(0, weight=1)
+
+        self.ders_baslik_lbl = ctk.CTkLabel(
+            baslik_karti, text="Ders Seçin",
+            font=self._yazi(20, True), text_color=self.tema["TEXT_PRIMARY"],
+        )
+        self.ders_baslik_lbl.grid(row=0, column=0, sticky="w", padx=16, pady=(12, 2))
+
+        self.ders_bilgi_lbl = ctk.CTkLabel(
+            baslik_karti, text="",
+            font=self._yazi(13), text_color=self.tema["TEXT_SECONDARY"],
+        )
+        self.ders_bilgi_lbl.grid(row=1, column=0, sticky="w", padx=16, pady=(0, 12))
+
+        self.ders_rozet_lbl = ctk.CTkLabel(
+            baslik_karti, text="-", font=self._yazi(14, True),
+            fg_color=self.tema["ACCENT_SOFT"], text_color=self.tema["TEXT_PRIMARY"],
+            corner_radius=8, padx=12, pady=6,
+        )
+        self.ders_rozet_lbl.grid(row=0, column=1, rowspan=2, padx=16, pady=12)
+
+        # Sesli komut ve hızlı giriş kartı
+        ses_karti = ctk.CTkFrame(
+            sag, fg_color=self.tema["BG_CARD"],
+            border_width=1, border_color=self.tema["BORDER"], corner_radius=12,
+        )
+        ses_karti.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+        ses_karti.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            ses_karti, text="Sesli Komut / Hızlı Sınav & Not Girişi",
+            font=self._yazi(14, True), text_color=self.tema["TEXT_PRIMARY"],
+        ).grid(row=0, column=0, columnspan=3, sticky="w", padx=16, pady=(12, 6))
+
+        self.ses_buton = ctk.CTkButton(
+            ses_karti, text="Sesle Söyle (5 sn)", width=145, height=36,
+            fg_color=self.tema["ACCENT"], hover_color=self.tema["ACCENT_HOVER"],
+            font=self._yazi(12, True), command=self._ses_dinlemeyi_baslat,
+        )
+        self.ses_buton.grid(row=1, column=0, padx=(16, 8), pady=(0, 6))
+
+        self.komut_kutusu = ctk.CTkEntry(
+            ses_karti,
+            placeholder_text="Örn: 2 quiz 1 vize 1 final var  |  vize 70 quiz 1 85  |  bugüne fizik ödevini ekle",
+            height=36, fg_color=self.tema["BG_INPUT"], border_color=self.tema["BORDER"],
+            font=self._yazi(12),
+        )
+        self.komut_kutusu.grid(row=1, column=1, sticky="ew", padx=4, pady=(0, 6))
+        self.komut_kutusu.bind("<Return>", lambda _e: self._komutu_uygula(self.komut_kutusu.get()))
+
+        ctk.CTkButton(
+            ses_karti, text="Uygula", width=84, height=36,
+            fg_color=self.tema["BG_CARD_ALT"], hover_color=self.tema["ACCENT_SOFT"],
+            text_color=self.tema["TEXT_PRIMARY"], border_width=1, border_color=self.tema["BORDER"],
+            font=self._yazi(12, True), command=lambda: self._komutu_uygula(self.komut_kutusu.get()),
+        ).grid(row=1, column=2, padx=(4, 16), pady=(0, 6))
+
+        self.ses_durum_lbl = ctk.CTkLabel(
+            ses_karti,
+            text="İpucu: Mikrofona konuşarak veya yazarak quiz/sınav sayısını ve notları hızla girebilirsiniz.",
+            font=self._yazi(11), text_color=self.tema["TEXT_SECONDARY"], anchor="w",
+        )
+        self.ses_durum_lbl.grid(row=2, column=0, columnspan=3, sticky="ew", padx=16, pady=(0, 10))
+
+        # Sınav/quiz kalemleri editörü
+        kalem_karti = ctk.CTkFrame(
+            sag, fg_color=self.tema["BG_CARD"],
+            border_width=1, border_color=self.tema["BORDER"], corner_radius=12,
+        )
+        kalem_karti.grid(row=2, column=0, sticky="ew", pady=(0, 10))
+        kalem_karti.grid_columnconfigure(0, weight=1)
+
+        kalem_ust = ctk.CTkFrame(kalem_karti, fg_color="transparent")
+        kalem_ust.grid(row=0, column=0, sticky="ew", padx=16, pady=(12, 6))
+        kalem_ust.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            kalem_ust, text="Sınav, Quiz ve Ödev Kalemleri",
+            font=self._yazi(14, True), text_color=self.tema["TEXT_PRIMARY"],
+        ).grid(row=0, column=0, sticky="w")
+
+        self.agirlik_durum_lbl = ctk.CTkLabel(
+            kalem_ust, text="Toplam Ağırlık: %0",
+            font=self._yazi(12, True), text_color=self.tema["TEXT_SECONDARY"],
+        )
+        self.agirlik_durum_lbl.grid(row=0, column=1, sticky="e")
+
+        baslik_satiri = ctk.CTkFrame(kalem_karti, fg_color="transparent")
+        baslik_satiri.grid(row=1, column=0, sticky="ew", padx=16, pady=2)
+        baslik_satiri.grid_columnconfigure(1, weight=1)
+        for idx, (metin, genislik) in enumerate([("Tür", 95), ("Ad", 160), ("Ağırlık (%)", 90), ("Puan (0-100)", 100), ("", 32)]):
+            ctk.CTkLabel(
+                baslik_satiri, text=metin, width=genislik if idx != 1 else 0,
+                font=self._yazi(11, True), text_color=self.tema["TEXT_MUTED"], anchor="w",
+            ).grid(row=0, column=idx, sticky="w" if idx != 1 else "ew", padx=4)
+
+        self.kalem_satirlari_alani = ctk.CTkFrame(kalem_karti, fg_color="transparent")
+        self.kalem_satirlari_alani.grid(row=2, column=0, sticky="ew", padx=16, pady=4)
+        self.kalem_satirlari_alani.grid_columnconfigure(0, weight=1)
+
+        kalem_butonlari = ctk.CTkFrame(kalem_karti, fg_color="transparent")
+        kalem_butonlari.grid(row=3, column=0, sticky="ew", padx=16, pady=(6, 12))
+
+        ctk.CTkButton(
+            kalem_butonlari, text="+ Kalem Ekle", width=110, height=32,
+            fg_color=self.tema["BG_CARD_ALT"], hover_color=self.tema["ACCENT_SOFT"],
+            text_color=self.tema["TEXT_PRIMARY"], border_width=1, border_color=self.tema["BORDER"],
+            font=self._yazi(12), command=self._bos_satir_ekle,
+        ).pack(side="left")
+
+        ctk.CTkButton(
+            kalem_butonlari, text="Notları Kaydet ve Hesapla", width=185, height=32,
+            fg_color=self.tema["ACCENT"], hover_color=self.tema["ACCENT_HOVER"],
+            font=self._yazi(12, True), command=self._kalemleri_kaydet,
+        ).pack(side="right")
+
+        # Final hedef hesaplayıcı kartı
+        hedef_karti = ctk.CTkFrame(
+            sag, fg_color=self.tema["BG_CARD"],
+            border_width=1, border_color=self.tema["BORDER"], corner_radius=12,
+        )
+        hedef_karti.grid(row=3, column=0, sticky="ew", pady=(0, 8))
+        hedef_karti.grid_columnconfigure(0, weight=1)
+
+        hedef_ust = ctk.CTkFrame(hedef_karti, fg_color="transparent")
+        hedef_ust.grid(row=0, column=0, sticky="ew", padx=16, pady=(12, 6))
+        hedef_ust.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            hedef_ust, text="Final Hedef Not Hesaplayıcı (Gazi Üniversitesi)",
+            font=self._yazi(14, True), text_color=self.tema["TEXT_PRIMARY"],
+        ).grid(row=0, column=0, sticky="w")
+
+        ozel_kutu = ctk.CTkFrame(hedef_ust, fg_color="transparent")
+        ozel_kutu.grid(row=0, column=1, sticky="e")
+        ctk.CTkLabel(
+            ozel_kutu, text="Hedef Puan:", font=self._yazi(12), text_color=self.tema["TEXT_SECONDARY"],
+        ).pack(side="left", padx=(0, 6))
+
+        self.ozel_hedef_kutusu = ctk.CTkEntry(
+            ozel_kutu, placeholder_text="ör. 75", width=68, height=28,
+            fg_color=self.tema["BG_INPUT"], border_color=self.tema["BORDER"], font=self._yazi(12),
+        )
+        self.ozel_hedef_kutusu.pack(side="left")
+        self.ozel_hedef_kutusu.bind("<KeyRelease>", lambda _e: self._final_hedeflerini_ciz())
+
+        self.hedef_ozet_lbl = ctk.CTkLabel(
+            hedef_karti, text="", font=self._yazi(12), text_color=self.tema["TEXT_SECONDARY"], anchor="w",
+        )
+        self.hedef_ozet_lbl.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 6))
+
+        self.hedef_izgara = ctk.CTkFrame(hedef_karti, fg_color="transparent")
+        self.hedef_izgara.grid(row=2, column=0, sticky="ew", padx=16, pady=(0, 14))
+
+    def yenile(self):
+        aktif_kod = self.db.ayar_al("active_curriculum", "custom") or "custom"
+        aktif_ad = MUFREDATLAR.get(aktif_kod, {}).get("name", "Özelleştirilmiş")
+        self.mufredat_etiketi.configure(text=f"Müfredat: {aktif_ad}")
+
+        self.donemler = self.db.donemleri_getir()
+        if not self.donemler:
+            self.donem_secici.configure(values=["Dönem yok"])
+            self.donem_secici.set("Dönem yok")
+            self.secili_donem_id = None
+            self.secili_ders_id = None
+            self._ders_listesini_ciz([])
+            self._secili_dersi_ciz(None)
+            return
+
+        etiketler = [d["label"] for d in self.donemler]
+        self.donem_secici.configure(values=etiketler)
+
+        if self.secili_donem_id is None or not any(d["id"] == self.secili_donem_id for d in self.donemler):
+            self.secili_donem_id = self.donemler[0]["id"]
+
+        aktif_donem = next(d for d in self.donemler if d["id"] == self.secili_donem_id)
+        self.donem_secici.set(aktif_donem["label"])
+
+        dersler = self.db.dersleri_getir(self.secili_donem_id)
+        self._ders_listesini_ciz(dersler)
+
+        if dersler and (self.secili_ders_id is None or not any(d["id"] == self.secili_ders_id for d in dersler)):
+            self.secili_ders_id = dersler[0]["id"]
+        elif not dersler:
+            self.secili_ders_id = None
+
+        secili = self.db.ders_getir(self.secili_ders_id) if self.secili_ders_id else None
+        self._secili_dersi_ciz(secili)
+
+    def _donem_secildi(self, etiket):
+        for d in self.donemler:
+            if d["label"] == etiket:
+                self.secili_donem_id = d["id"]
+                self.secili_ders_id = None
+                break
+        self.yenile()
+
+    def _ders_sec(self, ders_id):
+        self.secili_ders_id = ders_id
+        self.yenile()
+
+    def _ders_listesini_ciz(self, dersler):
+        for w in self.ders_listesi_kutusu.winfo_children():
+            w.destroy()
+
+        if not dersler:
+            ctk.CTkLabel(
+                self.ders_listesi_kutusu, text="Bu dönemde henüz ders yok.",
+                font=self._yazi(12), text_color=self.tema["TEXT_MUTED"],
+            ).grid(row=0, column=0, pady=24)
+            return
+
+        for idx, ders in enumerate(dersler):
+            aktif_mi = ders["id"] == self.secili_ders_id
+            hesap = dersi_hesapla(ders)
+            arka = self.tema["ACCENT_SOFT"] if aktif_mi else self.tema["BG_CARD_ALT"]
+            kenar = self.tema["ACCENT"] if aktif_mi else self.tema["BORDER"]
+
+            kart = ctk.CTkFrame(
+                self.ders_listesi_kutusu, fg_color=arka,
+                border_width=1, border_color=kenar, corner_radius=10,
+            )
+            kart.grid(row=idx, column=0, sticky="ew", pady=4, padx=4)
+            kart.grid_columnconfigure(0, weight=1)
+
+            if hesap["is_complete"]:
+                durum = hesap["letter"]
+            elif hesap["entered_weight"] > 0:
+                durum = f"%{int(hesap['entered_weight'])}"
+            else:
+                durum = "Yeni"
+
+            ctk.CTkButton(
+                kart,
+                text=f"{ders['code']} · {ders['name']}\n{ders['credits']:g} Kredi   |   Durum: {durum}",
+                anchor="w", fg_color="transparent", hover_color=self.tema["ACCENT_SOFT"],
+                text_color=self.tema["TEXT_PRIMARY"], font=self._yazi(12, aktif_mi),
+                command=lambda did=ders["id"]: self._ders_sec(did),
+            ).grid(row=0, column=0, sticky="ew", padx=4, pady=4)
+
+    def _secili_dersi_ciz(self, ders):
+        for w in self.kalem_satirlari_alani.winfo_children():
+            w.destroy()
+        self.satirlar.clear()
+
+        if ders is None:
+            self.ders_baslik_lbl.configure(text="Ders Seçin veya Ekleyin")
+            self.ders_bilgi_lbl.configure(text="Sol panelden bir ders seçerek sınav ve final hedeflerini yönetin.")
+            self.ders_rozet_lbl.configure(text="-")
+            self.agirlik_durum_lbl.configure(text="Toplam Ağırlık: %0")
+            self._final_hedeflerini_ciz()
+            return
+
+        hesap = dersi_hesapla(ders)
+        self.ders_baslik_lbl.configure(text=f"{ders['code']} — {ders['name']}")
+        ort_yazi = f"Mevcut Ağırlıklı Ort: {hesap['current_average']}" if hesap["current_average"] is not None else "Henüz not girilmedi"
+        self.ders_bilgi_lbl.configure(text=f"Kredi: {ders['credits']:g} AKTS   ·   {ort_yazi}")
+
+        if hesap["is_complete"]:
+            self.ders_rozet_lbl.configure(text=f"{hesap['letter']} ({hesap['final_score']})")
+        else:
+            self.ders_rozet_lbl.configure(text=f"Toplanan: {hesap['earned_points']} puan")
+
+        for k in ders["components"]:
+            self._satir_ekle(k["kind"], k["title"], k["weight"], k["score"])
+
+        self._agirlik_gostergesini_guncelle()
+        self._final_hedeflerini_ciz()
+
+    def _satir_ekle(self, tur="quiz", baslik="Quiz", agirlik=10.0, puan=None):
+        idx = len(self.satirlar)
+        satir = ctk.CTkFrame(self.kalem_satirlari_alani, fg_color="transparent")
+        satir.grid(row=idx, column=0, sticky="ew", pady=3)
+        satir.grid_columnconfigure(1, weight=1)
+
+        tur_secici = ctk.CTkOptionMenu(
+            satir, values=list(TUR_SECENEKLERI.values()), width=95, height=30,
+            fg_color=self.tema["BG_CARD_ALT"], button_color=self.tema["ACCENT"],
+            text_color=self.tema["TEXT_PRIMARY"], font=self._yazi(12),
+        )
+        tur_secici.set(TUR_SECENEKLERI.get(tur, "Quiz"))
+        tur_secici.grid(row=0, column=0, padx=4)
+
+        ad_kutusu = ctk.CTkEntry(
+            satir, height=30, fg_color=self.tema["BG_INPUT"], border_color=self.tema["BORDER"], font=self._yazi(12),
+        )
+        ad_kutusu.insert(0, baslik)
+        ad_kutusu.grid(row=0, column=1, sticky="ew", padx=4)
+
+        agirlik_kutusu = ctk.CTkEntry(
+            satir, width=90, height=30, fg_color=self.tema["BG_INPUT"], border_color=self.tema["BORDER"], font=self._yazi(12),
+        )
+        agirlik_kutusu.insert(0, f"{agirlik:g}")
+        agirlik_kutusu.grid(row=0, column=2, padx=4)
+        agirlik_kutusu.bind("<KeyRelease>", lambda _e: self._agirlik_gostergesini_guncelle())
+
+        puan_kutusu = ctk.CTkEntry(
+            satir, width=100, height=30, placeholder_text="Girilmedi",
+            fg_color=self.tema["BG_INPUT"], border_color=self.tema["BORDER"], font=self._yazi(12),
+        )
+        if puan is not None:
+            puan_kutusu.insert(0, f"{puan:g}")
+        puan_kutusu.grid(row=0, column=3, padx=4)
+
+        veri = {
+            "frame": satir,
+            "kind_menu": tur_secici,
+            "title_entry": ad_kutusu,
+            "weight_entry": agirlik_kutusu,
+            "score_entry": puan_kutusu,
+        }
+        ctk.CTkButton(
+            satir, text="×", width=32, height=30,
+            fg_color="transparent", hover_color=self.tema["DANGER_BG"],
+            text_color=self.tema["DANGER"], font=self._yazi(15, True),
+            command=lambda d=veri: self._satir_sil(d),
+        ).grid(row=0, column=4, padx=4)
+        self.satirlar.append(veri)
+
+    def _bos_satir_ekle(self):
+        if self.secili_ders_id is None:
+            return
+        self._satir_ekle("quiz", f"Quiz {len(self.satirlar) + 1}", 10.0, None)
+        self._agirlik_gostergesini_guncelle()
+
+    def _satir_sil(self, satir_verisi):
+        if satir_verisi in self.satirlar:
+            self.satirlar.remove(satir_verisi)
+            satir_verisi["frame"].destroy()
+            self._agirlik_gostergesini_guncelle()
+
+    def _satirlari_topla(self):
+        liste = []
+        for s in self.satirlar:
+            tur = ETIKETTEN_TUR.get(s["kind_menu"].get(), "quiz")
+            baslik = s["title_entry"].get().strip() or TUR_SECENEKLERI[tur]
+            try:
+                agirlik = float(s["weight_entry"].get().replace(",", ".").strip() or 0)
+            except ValueError:
+                agirlik = 0.0
+            ham_puan = s["score_entry"].get().replace(",", ".").strip()
+            puan = None
+            if ham_puan != "":
+                try:
+                    puan = max(0.0, min(100.0, float(ham_puan)))
+                except ValueError:
+                    puan = None
+            liste.append({"kind": tur, "title": baslik, "weight": agirlik, "score": puan})
+        return liste
+
+    def _agirlik_gostergesini_guncelle(self):
+        toplam = round(sum(k["weight"] for k in self._satirlari_topla()), 2)
+        if abs(toplam - 100.0) <= 0.01:
+            self.agirlik_durum_lbl.configure(text=f"Toplam Ağırlık: %{toplam:g} (Tam)", text_color=self.tema["SUCCESS"])
+        else:
+            self.agirlik_durum_lbl.configure(text=f"Toplam Ağırlık: %{toplam:g} (100 olmalı)", text_color=self.tema["WARNING"])
+
+    def _kalemleri_kaydet(self):
+        if self.secili_ders_id is None:
+            return
+        self.db.bilesenleri_kaydet(self.secili_ders_id, self._satirlari_topla())
+        self.yenile()
+        if self.degisim_cb:
+            self.degisim_cb()
+
+    def _durum_renkleri(self, durum):
+        if durum in ("Garanti", "Ulaşılabilir"):
+            return self.tema["SUCCESS"], self.tema["SUCCESS_BG"]
+        if durum == "Zorlayıcı":
+            return self.tema["WARNING"], self.tema["WARNING_BG"]
+        return self.tema["DANGER"], self.tema["DANGER_BG"]
+
+    def _final_hedeflerini_ciz(self):
+        for w in self.hedef_izgara.winfo_children():
+            w.destroy()
+
+        if self.secili_ders_id is None:
+            self.hedef_ozet_lbl.configure(text="Final hedef hesaplaması için bir ders seçin.")
+            return
+
+        ders = self.db.ders_getir(self.secili_ders_id)
+        if ders is None:
+            return
+
+        ozel = None
+        ham_ozel = self.ozel_hedef_kutusu.get().replace(",", ".").strip()
+        if ham_ozel:
+            try:
+                ozel = max(0.0, min(100.0, float(ham_ozel)))
+            except ValueError:
+                ozel = None
+
+        sonuc = final_hedefi_hesapla(ders["components"], ozel_hedef=ozel)
+        if not sonuc["has_final"]:
+            self.hedef_ozet_lbl.configure(text="Bu derste henüz 'Final' kalemi yok. Yukarıdan Final ekleyin.")
+            return
+
+        bilgi = f"Final Ağırlığı: %{sonuc['final_weight']:g}   ·   Toplanan Puan: {sonuc['earned_points']} / 100"
+        if sonuc["missing_non_final_weight"] > 0:
+            bilgi += f"   (%{sonuc['missing_non_final_weight']:g} ara not henüz girilmemiş)"
+        self.hedef_ozet_lbl.configure(text=bilgi)
+
+        satir_bas = 0
+        if sonuc["custom_result"] is not None:
+            cr = sonuc["custom_result"]
+            renk, arka = self._durum_renkleri(cr["status"])
+            afis = ctk.CTkFrame(self.hedef_izgara, fg_color=arka, corner_radius=8)
+            afis.grid(row=0, column=0, columnspan=4, sticky="ew", pady=(0, 8))
+            ctk.CTkLabel(
+                afis,
+                text=f"Hedef {cr['target_score']:g} ({cr['letter']}) için Finalden Gereken: {cr['required_final']} — [{cr['status']}]",
+                font=self._yazi(12, True), text_color=renk,
+            ).pack(padx=12, pady=8, anchor="w")
+            satir_bas = 1
+
+        for idx, h in enumerate(sonuc["targets"]):
+            sutun = idx % 4
+            satir_no = satir_bas + (idx // 4)
+            self.hedef_izgara.grid_columnconfigure(sutun, weight=1)
+
+            renk, arka = self._durum_renkleri(h["status"])
+            kart = ctk.CTkFrame(
+                self.hedef_izgara, fg_color=self.tema["BG_CARD_ALT"],
+                border_width=1, border_color=self.tema["BORDER"], corner_radius=10,
+            )
+            kart.grid(row=satir_no, column=sutun, sticky="ew", padx=4, pady=4)
+
+            ctk.CTkLabel(
+                kart, text=f"{h['letter']}  (≥ {h['min_total']})",
+                font=self._yazi(13, True), text_color=self.tema["TEXT_PRIMARY"],
+            ).pack(anchor="w", padx=10, pady=(8, 2))
+
+            gereken_yazi = "0 (Garanti)" if h["status"] == "Garanti" else f"{h['required_final']:g}"
+            ctk.CTkLabel(
+                kart, text=f"Final: {gereken_yazi}", font=self._yazi(14, True), text_color=renk,
+            ).pack(anchor="w", padx=10)
+
+            ctk.CTkLabel(
+                kart, text=h["status"], font=self._yazi(11),
+                fg_color=arka, text_color=renk, corner_radius=6, padx=6, pady=1,
+            ).pack(anchor="w", padx=10, pady=(4, 8))
+
+    # ---- Sesli Komut İşleme ----
+
+    def _ses_dinlemeyi_baslat(self):
+        if self._dinleniyor:
+            return
+        hazir, mesaj = self.ses.mikrofon_hazir_mi()
+        if not hazir:
+            self.ses_durum_lbl.configure(text=f"Mikrofon kullanılamıyor: {mesaj}", text_color=self.tema["WARNING"])
+            return
+
+        self._dinleniyor = True
+        self.ses_buton.configure(state="disabled", text="Dinleniyor...")
+        self.ses.arka_planda_dinle(
+            basarili_cb=lambda txt: self.after(0, lambda: self._ses_basarili(txt)),
+            hata_cb=lambda err: self.after(0, lambda: self._ses_hatali(err)),
+            durum_cb=lambda st: self.after(0, lambda: self.ses_durum_lbl.configure(text=st, text_color=self.tema["ACCENT"])),
+            sure_sn=5.0,
+        )
+
+    def _ses_basarili(self, metin):
+        self._dinleniyor = False
+        self.ses_buton.configure(state="normal", text="Sesle Söyle (5 sn)")
+        self.komut_kutusu.delete(0, "end")
+        self.komut_kutusu.insert(0, metin)
+        self._komutu_uygula(metin)
+
+    def _ses_hatali(self, hata):
+        self._dinleniyor = False
+        self.ses_buton.configure(state="normal", text="Sesle Söyle (5 sn)")
+        self.ses_durum_lbl.configure(text=hata, text_color=self.tema["DANGER"])
+
+    def _komutu_uygula(self, metin):
+        sonuc = komut_coz(metin)
+        if sonuc["intent"] == "unknown":
+            self.ses_durum_lbl.configure(text=sonuc["summary"], text_color=self.tema["WARNING"])
+            return
+
+        if sonuc["intent"] == "add_task":
+            tarih = sonuc["task_date"] or date.today().isoformat()
+            self.db.gorev_ekle(tarih, sonuc["task_title"] or metin, "Ders", "Orta", self.secili_ders_id)
+            self.ses_durum_lbl.configure(text=f"Planlayıcıya eklendi: {sonuc['summary']}", text_color=self.tema["SUCCESS"])
+            if self.degisim_cb:
+                self.degisim_cb()
+            return
+
+        hedef_ders = None
+        if sonuc["course_name"]:
+            hedef_ders = self.db.isimle_ders_bul(sonuc["course_name"])
+        if hedef_ders is None and self.secili_ders_id is not None:
+            hedef_ders = self.db.ders_getir(self.secili_ders_id)
+
+        if hedef_ders is None:
+            self.ses_durum_lbl.configure(text="Önce bir ders seçin veya komutta ders adını söyleyin.", text_color=self.tema["WARNING"])
+            return
+
+        if sonuc["intent"] == "set_structure":
+            self.db.bilesenleri_kaydet(hedef_ders["id"], sonuc["components"])
+            self.secili_donem_id = hedef_ders["term_id"]
+            self.secili_ders_id = hedef_ders["id"]
+            self.ses_durum_lbl.configure(text=f"Uygulandı ({hedef_ders['name']}): {sonuc['summary']}", text_color=self.tema["SUCCESS"])
+            self.yenile()
+            if self.degisim_cb:
+                self.degisim_cb()
+            return
+
+        if sonuc["intent"] == "set_scores":
+            kalemler = hedef_ders["components"]
+            if not kalemler:
+                self.ses_durum_lbl.configure(text=f"{hedef_ders['name']} için önce sınav/quiz yapısını oluşturun.", text_color=self.tema["WARNING"])
+                return
+
+            guncellenen = 0
+            for g in sonuc["score_updates"]:
+                ayni_tur = [k for k in kalemler if k["kind"] == g["kind"]]
+                sira = g["index"] - 1
+                if 0 <= sira < len(ayni_tur):
+                    self.db.bilesen_puani_guncelle(ayni_tur[sira]["id"], g["score"])
+                    guncellenen += 1
+
+            self.secili_donem_id = hedef_ders["term_id"]
+            self.secili_ders_id = hedef_ders["id"]
+            if guncellenen == 0:
+                self.ses_durum_lbl.configure(text="Belirtilen sınav/quiz kalemi bu derste bulunamadı.", text_color=self.tema["WARNING"])
+            else:
+                self.ses_durum_lbl.configure(text=f"Kaydedildi: {sonuc['summary']}", text_color=self.tema["SUCCESS"])
+            self.yenile()
+            if self.degisim_cb:
+                self.degisim_cb()
+
+    # ---- Dönem ve Ders Ekleme / Düzenleme Pencereleri ----
+
+    def _donem_ekle_penceresi(self):
+        pencere = ctk.CTkToplevel(self)
+        pencere.title("Yeni Dönem Ekle")
+        pencere.geometry("340x250")
+        pencere.grab_set()
+
+        ctk.CTkLabel(pencere, text="Sınıf (1-4):", font=self._yazi(12)).pack(anchor="w", padx=18, pady=(14, 2))
+        sinif_menu = ctk.CTkOptionMenu(pencere, values=["1", "2", "3", "4"])
+        sinif_menu.set("2")
+        sinif_menu.pack(fill="x", padx=18)
+
+        ctk.CTkLabel(pencere, text="Dönem:", font=self._yazi(12)).pack(anchor="w", padx=18, pady=(10, 2))
+        donem_menu = ctk.CTkOptionMenu(pencere, values=["Güz", "Bahar", "Yaz"])
+        donem_menu.set("Bahar")
+        donem_menu.pack(fill="x", padx=18)
+
+        ctk.CTkLabel(pencere, text="Akademik Yıl:", font=self._yazi(12)).pack(anchor="w", padx=18, pady=(10, 2))
+        yil_kutusu = ctk.CTkEntry(pencere)
+        yil_kutusu.insert(0, "2025-2026")
+        yil_kutusu.pack(fill="x", padx=18)
+
+        def _kaydet():
+            yeni = self.db.donem_ekle(int(sinif_menu.get()), donem_menu.get(), yil_kutusu.get().strip() or "2025-2026")
+            self.secili_donem_id = yeni["id"]
+            self.secili_ders_id = None
+            pencere.destroy()
+            self.yenile()
+            if self.degisim_cb:
+                self.degisim_cb()
+
+        ctk.CTkButton(pencere, text="Dönemi Ekle", fg_color=self.tema["ACCENT"], command=_kaydet).pack(pady=16)
+
+    def _ders_ekle_penceresi(self):
+        if self.secili_donem_id is None:
+            return
+        pencere = ctk.CTkToplevel(self)
+        pencere.title("Yeni Ders Ekle")
+        pencere.geometry("360x265")
+        pencere.grab_set()
+
+        ctk.CTkLabel(pencere, text="Ders Kodu (örn. BM205):", font=self._yazi(12)).pack(anchor="w", padx=18, pady=(14, 2))
+        kod_kutusu = ctk.CTkEntry(pencere, placeholder_text="BM205")
+        kod_kutusu.pack(fill="x", padx=18)
+
+        ctk.CTkLabel(pencere, text="Ders Adı:", font=self._yazi(12)).pack(anchor="w", padx=18, pady=(10, 2))
+        ad_kutusu = ctk.CTkEntry(pencere, placeholder_text="Veritabanı Yönetim Sistemleri")
+        ad_kutusu.pack(fill="x", padx=18)
+
+        ctk.CTkLabel(pencere, text="Kredi / AKTS:", font=self._yazi(12)).pack(anchor="w", padx=18, pady=(10, 2))
+        kredi_kutusu = ctk.CTkEntry(pencere)
+        kredi_kutusu.insert(0, "4")
+        kredi_kutusu.pack(fill="x", padx=18)
+
+        def _kaydet():
+            ad = ad_kutusu.get().strip()
+            if not ad:
+                return
+            kod = kod_kutusu.get().strip() or "DERS"
+            try:
+                kredi = max(0.5, float(kredi_kutusu.get().replace(",", ".").strip() or 3))
+            except ValueError:
+                kredi = 3.0
+            yeni = self.db.ders_ekle(self.secili_donem_id, kod, ad, kredi)
+            self.db.bilesenleri_kaydet(yeni["id"], [
+                {"kind": "vize", "title": "Vize", "weight": 40, "score": None},
+                {"kind": "final", "title": "Final", "weight": 60, "score": None},
+            ])
+            self.secili_ders_id = yeni["id"]
+            pencere.destroy()
+            self.yenile()
+            if self.degisim_cb:
+                self.degisim_cb()
+
+        ctk.CTkButton(pencere, text="Dersi Kaydet", fg_color=self.tema["ACCENT"], command=_kaydet).pack(pady=16)
+
+    def _ders_duzenle_penceresi(self):
+        if self.secili_ders_id is None:
+            return
+        ders = self.db.ders_getir(self.secili_ders_id)
+        if ders is None:
+            return
+
+        pencere = ctk.CTkToplevel(self)
+        pencere.title("Dersi Düzenle")
+        pencere.geometry("360x265")
+        pencere.grab_set()
+
+        ctk.CTkLabel(pencere, text="Ders Kodu:", font=self._yazi(12)).pack(anchor="w", padx=18, pady=(14, 2))
+        kod_kutusu = ctk.CTkEntry(pencere)
+        kod_kutusu.insert(0, ders["code"])
+        kod_kutusu.pack(fill="x", padx=18)
+
+        ctk.CTkLabel(pencere, text="Ders Adı:", font=self._yazi(12)).pack(anchor="w", padx=18, pady=(10, 2))
+        ad_kutusu = ctk.CTkEntry(pencere)
+        ad_kutusu.insert(0, ders["name"])
+        ad_kutusu.pack(fill="x", padx=18)
+
+        ctk.CTkLabel(pencere, text="Kredi / AKTS:", font=self._yazi(12)).pack(anchor="w", padx=18, pady=(10, 2))
+        kredi_kutusu = ctk.CTkEntry(pencere)
+        kredi_kutusu.insert(0, f"{ders['credits']:g}")
+        kredi_kutusu.pack(fill="x", padx=18)
+
+        def _kaydet():
+            ad = ad_kutusu.get().strip()
+            if not ad:
+                return
+            kod = kod_kutusu.get().strip() or ders["code"]
+            try:
+                kredi = max(0.5, float(kredi_kutusu.get().replace(",", ".").strip() or ders["credits"]))
+            except ValueError:
+                kredi = ders["credits"]
+            self.db.ders_guncelle(ders["id"], kod, ad, kredi)
+            pencere.destroy()
+            self.yenile()
+            if self.degisim_cb:
+                self.degisim_cb()
+
+        ctk.CTkButton(pencere, text="Değişiklikleri Kaydet", fg_color=self.tema["ACCENT"], command=_kaydet).pack(pady=16)
+
+    def _secili_dersi_sil(self):
+        if self.secili_ders_id is None:
+            return
+        self.db.ders_sil(self.secili_ders_id)
+        self.secili_ders_id = None
+        self.yenile()
+        if self.degisim_cb:
+            self.degisim_cb()
