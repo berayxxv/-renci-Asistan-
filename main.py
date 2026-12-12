@@ -1062,3 +1062,424 @@ def final_hedefi_hesapla(bilesenler, ozel_hedef=None):
         "targets": hedefler,
         "custom_result": ozel_sonuc,
     }
+
+
+# ==============================================================================
+# BÖLÜM 3 — AZRA: TÜRKÇE SESLİ KOMUT MOTORU VE AYRIŞTIRICI
+# ==============================================================================
+
+BIRLER = {
+    "sıfır": 0, "sifir": 0, "bir": 1, "tek": 1, "iki": 2, "çift": 2, "cift": 2,
+    "üç": 3, "uc": 3, "dört": 4, "dort": 4, "beş": 5, "bes": 5,
+    "altı": 6, "alti": 6, "yedi": 7, "sekiz": 8, "dokuz": 9,
+}
+ONLAR = {
+    "on": 10, "yirmi": 20, "otuz": 30, "kırk": 40, "kirk": 40,
+    "elli": 50, "altmış": 60, "altmis": 60, "yetmiş": 70, "yetmis": 70,
+    "seksen": 80, "doksan": 90,
+}
+SIRALAMA = {
+    "birinci": 1, "ilk": 1, "1.": 1,
+    "ikinci": 2, "2.": 2,
+    "üçüncü": 3, "ucuncu": 3, "3.": 3,
+    "dördüncü": 4, "dorduncu": 4, "4.": 4,
+    "beşinci": 5, "besinci": 5, "5.": 5,
+}
+TUR_ESANLAM = {
+    "quiz": "quiz", "kuiz": "quiz",
+    "vize": "vize", "arasinav": "vize",
+    "ödev": "odev", "odev": "odev", "proje": "odev",
+    "lab": "lab", "laboratuvar": "lab",
+    "final": "final",
+}
+TUR_ETIKET = {
+    "quiz": "Quiz", "vize": "Vize", "odev": "Ödev", "lab": "Lab", "final": "Final",
+}
+
+
+def _sayi_mi(kelime):
+    try:
+        float(kelime.replace(",", "."))
+        return True
+    except ValueError:
+        return False
+
+
+def sayilari_rakama_cevir(metin):
+    """'iki quiz otuz beş' gibi Türkçe sayı kelimelerini rakama çevirir."""
+    temiz = tr_kucuk(metin).replace("%", " yüzde ").replace(":", " ").replace("=", " ")
+    temiz = temiz.replace("kısa sınav", "quiz").replace("kisa sinav", "quiz")
+    temiz = temiz.replace("ara sınav", "vize").replace("ara sinav", "vize")
+
+    ham_kelimeler = temiz.split()
+    kelimeler = []
+    i = 0
+    while i < len(ham_kelimeler):
+        k = ham_kelimeler[i].strip(",;!?")
+        if k in SIRALAMA:
+            kelimeler.append(f"#{SIRALAMA[k]}")
+            i += 1
+        elif k in ("yüz", "yuz"):
+            kelimeler.append("100")
+            i += 1
+        elif k in ONLAR:
+            deger = ONLAR[k]
+            if i + 1 < len(ham_kelimeler):
+                sonraki = ham_kelimeler[i + 1].strip(",;!?")
+                if sonraki in BIRLER:
+                    deger += BIRLER[sonraki]
+                    i += 2
+                    kelimeler.append(str(deger))
+                    continue
+            kelimeler.append(str(deger))
+            i += 1
+        elif k in BIRLER:
+            kelimeler.append(str(BIRLER[k]))
+            i += 1
+        else:
+            kelimeler.append(k.rstrip("."))
+            i += 1
+    return kelimeler
+
+
+def agirliklari_dengele(kalemler):
+    """Belirtilmeyen ağırlıkları toplamı tam %100 olacak şekilde dağıtır."""
+    if not kalemler:
+        return kalemler
+
+    final_var = any(k["kind"] == "final" for k in kalemler)
+    if not final_var:
+        kalemler.append({"kind": "final", "title": "Final", "weight": None})
+
+    sabit_toplam = sum(k["weight"] for k in kalemler if k["weight"] is not None)
+    boslar = [k for k in kalemler if k["weight"] is None]
+    if not boslar:
+        return kalemler
+
+    kalan = max(0.0, 100.0 - sabit_toplam)
+    varsayilan = {"final": 50.0, "vize": 30.0, "quiz": 10.0, "odev": 15.0, "lab": 15.0}
+    paylar = [varsayilan.get(k["kind"], 10.0) for k in boslar]
+    pay_toplam = sum(paylar)
+
+    dagitilan = 0.0
+    for idx, kalem in enumerate(boslar):
+        if idx == len(boslar) - 1:
+            kalem["weight"] = round(kalan - dagitilan, 2)
+        else:
+            oran = round((paylar[idx] / pay_toplam) * kalan, 2)
+            if abs(oran - round(oran)) < 0.05:
+                oran = float(round(oran))
+            kalem["weight"] = oran
+            dagitilan += oran
+    return kalemler
+
+
+def _gorev_komutu_coz(ham_metin, kelimeler):
+    ekle_var = any(k in kelimeler for k in ("ekle", "hatırlat", "hatirlat", "planla", "yaz"))
+    gun_veya_gorev = any(
+        k.startswith("bugün") or k.startswith("bugun") or k.startswith("yarın") or k.startswith("yarin")
+        or k in ("görev", "gorev", "ödevini", "odevini", "planlayıcıya", "planlayiciya")
+        for k in kelimeler
+    )
+    if not (ekle_var and gun_veya_gorev):
+        return None
+
+    hedef_tarih = date.today()
+    for k in kelimeler:
+        if k.startswith("yarın") or k.startswith("yarin"):
+            hedef_tarih = date.today() + timedelta(days=1)
+            break
+
+    silinecekler = {
+        "bugün", "bugüne", "bugun", "bugune", "yarın", "yarına", "yarin", "yarina",
+        "planlayıcıya", "planlayiciya", "listeye", "görev", "gorev", "olarak",
+        "ekle", "hatırlat", "hatirlat", "planla", "yaz",
+    }
+    kalanlar = [k for k in kelimeler if k not in silinecekler and not k.startswith("#")]
+    if not kalanlar:
+        return None
+
+    baslik = " ".join(kalanlar)
+    baslik = baslik[0].upper() + baslik[1:]
+    return {
+        "intent": "add_task",
+        "raw_text": ham_metin,
+        "course_name": None,
+        "components": [],
+        "score_updates": [],
+        "task_title": baslik,
+        "task_date": hedef_tarih.isoformat(),
+        "summary": f"{hedef_tarih.isoformat()} tarihine görev eklendi: {baslik}",
+    }
+
+
+def _ders_adini_ayir(ham_metin, kelimeler):
+    for ek in ("dersinde", "dersinin", "dersine", "dersi", "derste"):
+        if ek in kelimeler:
+            konum = kelimeler.index(ek)
+            if konum > 0:
+                ders_kelimeleri = kelimeler[:konum]
+                # Orijinal metinden yaklasik ders adini koru
+                orijinal_parca = " ".join(ham_metin.split()[:konum]).strip(" ,.-")
+                return (orijinal_parca or " ".join(ders_kelimeleri).title()), kelimeler[konum + 1:]
+
+    ilk_tur = -1
+    for i, k in enumerate(kelimeler):
+        if k in TUR_ESANLAM:
+            ilk_tur = i
+            break
+
+    if ilk_tur > 0:
+        on_kisim = kelimeler[:ilk_tur]
+        if not any(_sayi_mi(x) or x.startswith("#") for x in on_kisim):
+            if on_kisim[0] not in ("bu", "kaç", "kac", "toplam"):
+                orijinal_parca = " ".join(ham_metin.split()[:ilk_tur]).strip(" ,.-")
+                return (orijinal_parca or " ".join(on_kisim).title()), kelimeler[ilk_tur:]
+
+    return None, kelimeler
+
+
+def _yapi_komutu_coz(ham_metin, kelimeler, ders_adi):
+    gruplar = []
+    i = 0
+    while i < len(kelimeler):
+        k = kelimeler[i]
+        adet = 1
+        if _sayi_mi(k) and i + 1 < len(kelimeler):
+            sonraki = kelimeler[i + 1]
+            if sonraki in ("tane", "adet") and i + 2 < len(kelimeler) and kelimeler[i + 2] in TUR_ESANLAM:
+                adet = int(float(k))
+                i += 2
+                k = kelimeler[i]
+            elif sonraki in TUR_ESANLAM:
+                adet = int(float(k))
+                i += 1
+                k = kelimeler[i]
+
+        if k in TUR_ESANLAM:
+            tur = TUR_ESANLAM[k]
+            yuzde = None
+            if i + 2 < len(kelimeler) and kelimeler[i + 1] in ("yüzde", "yuzde") and _sayi_mi(kelimeler[i + 2]):
+                yuzde = float(kelimeler[i + 2].replace(",", "."))
+                i += 2
+            adet = max(1, min(adet, 10))
+            gruplar.append((adet, tur, yuzde))
+        i += 1
+
+    if not gruplar:
+        return None
+
+    kalemler = []
+    tur_sayilari = {}
+    for adet, tur, _y in gruplar:
+        tur_sayilari[tur] = tur_sayilari.get(tur, 0) + adet
+
+    sayac = {}
+    for adet, tur, yuzde in gruplar:
+        tek_agirlik = round(yuzde / adet, 2) if yuzde is not None else None
+        for _ in range(adet):
+            sayac[tur] = sayac.get(tur, 0) + 1
+            etiket = TUR_ETIKET[tur]
+            baslik = f"{etiket} {sayac[tur]}" if tur_sayilari[tur] > 1 else etiket
+            kalemler.append({"kind": tur, "title": baslik, "weight": tek_agirlik})
+
+    dengeli = agirliklari_dengele(kalemler)
+    parcalar = []
+    for c in dengeli:
+        w = int(c["weight"]) if float(c["weight"]).is_integer() else c["weight"]
+        parcalar.append(f"{c['title']} (%{w})")
+    on_ek = f"{ders_adi}: " if ders_adi else ""
+    return {
+        "intent": "set_structure",
+        "raw_text": ham_metin,
+        "course_name": ders_adi,
+        "components": dengeli,
+        "score_updates": [],
+        "task_title": None,
+        "task_date": None,
+        "summary": on_ek + ", ".join(parcalar),
+    }
+
+
+def _not_komutu_coz(ham_metin, kelimeler, ders_adi):
+    guncellemeler = []
+    i = 0
+    while i < len(kelimeler):
+        k = kelimeler[i]
+        # "#1 quiz 80" kalibi
+        if k.startswith("#") and i + 1 < len(kelimeler) and kelimeler[i + 1] in TUR_ESANLAM:
+            sira = int(k[1:])
+            tur = TUR_ESANLAM[kelimeler[i + 1]]
+            j = i + 2
+            while j < len(kelimeler) and kelimeler[j] in ("notu", "puanı", "puani"):
+                j += 1
+            if j < len(kelimeler) and _sayi_mi(kelimeler[j]):
+                puan = float(kelimeler[j].replace(",", "."))
+                if 0 <= puan <= 100:
+                    guncellemeler.append({"kind": tur, "index": sira, "score": puan})
+                i = j + 1
+                continue
+
+        if k in TUR_ESANLAM:
+            tur = TUR_ESANLAM[k]
+            j = i + 1
+            sira = 1
+            if j < len(kelimeler) and kelimeler[j].startswith("#"):
+                sira = int(kelimeler[j][1:])
+                j += 1
+            elif (
+                j + 1 < len(kelimeler)
+                and _sayi_mi(kelimeler[j])
+                and _sayi_mi(kelimeler[j + 1])
+                and float(kelimeler[j].replace(",", ".")) <= 10
+            ):
+                sira = int(float(kelimeler[j].replace(",", ".")))
+                j += 1
+
+            while j < len(kelimeler) and kelimeler[j] in ("notu", "puanı", "puani"):
+                j += 1
+
+            if j < len(kelimeler) and _sayi_mi(kelimeler[j]):
+                puan = float(kelimeler[j].replace(",", "."))
+                if 0 <= puan <= 100:
+                    guncellemeler.append({"kind": tur, "index": sira, "score": puan})
+                i = j + 1
+                continue
+        i += 1
+
+    if not guncellemeler:
+        return None
+
+    aciklama = ", ".join(f"{TUR_ETIKET[u['kind']]} {u['index']}: {u['score']}" for u in guncellemeler)
+    on_ek = f"{ders_adi} - " if ders_adi else ""
+    return {
+        "intent": "set_scores",
+        "raw_text": ham_metin,
+        "course_name": ders_adi,
+        "components": [],
+        "score_updates": guncellemeler,
+        "task_title": None,
+        "task_date": None,
+        "summary": f"{on_ek}Not güncellendi ({aciklama})",
+    }
+
+
+def komut_coz(ham_metin):
+    """Kullanıcının söylediği veya yazdığı Türkçe komutu çözümler."""
+    metin = (ham_metin or "").strip()
+    if not metin:
+        return {
+            "intent": "unknown", "raw_text": "", "course_name": None,
+            "components": [], "score_updates": [], "task_title": None,
+            "task_date": None, "summary": "Boş komut algılandı.",
+        }
+
+    kelimeler = sayilari_rakama_cevir(metin)
+
+    gorev = _gorev_komutu_coz(metin, kelimeler)
+    if gorev is not None:
+        return gorev
+
+    ders_adi, govde = _ders_adini_ayir(metin, kelimeler)
+    yapi_ipucu = any(k in ("var", "olacak", "yüzde", "yuzde", "tane", "adet") for k in govde)
+
+    if yapi_ipucu:
+        yapi = _yapi_komutu_coz(metin, govde, ders_adi)
+        if yapi is not None:
+            return yapi
+
+    not_sonucu = _not_komutu_coz(metin, govde, ders_adi)
+    if not_sonucu is not None:
+        return not_sonucu
+
+    yapi = _yapi_komutu_coz(metin, govde, ders_adi)
+    if yapi is not None:
+        return yapi
+
+    return {
+        "intent": "unknown",
+        "raw_text": metin,
+        "course_name": ders_adi,
+        "components": [],
+        "score_updates": [],
+        "task_title": None,
+        "task_date": None,
+        "summary": "Komut anlaşılamadı. Örnek: '2 quiz 1 vize 1 final var' veya 'vize 70 quiz 1 85'.",
+    }
+
+
+class SesDinleyici:
+    """Arka planda mikrofondan Türkçe ses kaydı alıp metne çeviren sınıf."""
+
+    def mikrofon_hazir_mi(self):
+        if sr is None:
+            return False, "SpeechRecognition paketi yüklü değil."
+        if sd is None:
+            return False, "sounddevice ses sürücüsü bulunamadı (metin girişini kullanabilirsiniz)."
+        try:
+            cihazlar = sd.query_devices()
+            if not any(c.get("max_input_channels", 0) > 0 for c in cihazlar):
+                return False, "Aktif mikrofon cihazı algılanmadı."
+        except Exception:
+            return False, "Mikrofon cihazları sorgulanamadı."
+        return True, "Mikrofon hazır."
+
+    def tek_sefer_dinle(self, sure_sn=5.0, ornek_hizi=16000):
+        if sr is None:
+            raise RuntimeError("SpeechRecognition kütüphanesi yüklü değil.")
+
+        taniyici = sr.Recognizer()
+        if sd is not None:
+            parcalar = []
+
+            def _kayit(indata, frames, time_info, status):
+                parcalar.append(bytes(indata))
+
+            try:
+                with sd.RawInputStream(
+                    samplerate=ornek_hizi, channels=1, dtype="int16", blocksize=1024, callback=_kayit
+                ):
+                    sd.sleep(int(sure_sn * 1000))
+            except Exception as hata:
+                raise RuntimeError(f"Mikrofon kaydı başlatılamadı: {hata}") from hata
+
+            ham_ses = b"".join(parcalar)[: int(sure_sn * ornek_hizi) * 2]
+            if not ham_ses:
+                raise RuntimeError("Mikrofondan ses verisi alınamadı.")
+
+            bellek = io.BytesIO()
+            with wave.open(bellek, "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(ornek_hizi)
+                wf.writeframes(ham_ses)
+
+            with sr.AudioFile(io.BytesIO(bellek.getvalue())) as kaynak:
+                ses = taniyici.record(kaynak)
+        else:
+            try:
+                with sr.Microphone() as kaynak:
+                    taniyici.adjust_for_ambient_noise(kaynak, duration=0.4)
+                    ses = taniyici.listen(kaynak, timeout=sure_sn, phrase_time_limit=sure_sn)
+            except Exception as hata:
+                raise RuntimeError(f"Mikrofon erişimi başarısız: {hata}") from hata
+
+        try:
+            return taniyici.recognize_google(ses, language="tr-TR").strip()
+        except sr.UnknownValueError as hata:
+            raise RuntimeError("Ses anlaşılamadı, lütfen daha net tekrar edin.") from hata
+        except sr.RequestError as hata:
+            raise RuntimeError("Ses tanıma servisine bağlanılamadı (internet bağlantısını kontrol edin).") from hata
+
+    def arka_planda_dinle(self, basarili_cb, hata_cb, durum_cb=None, sure_sn=5.0):
+        def _is():
+            try:
+                if durum_cb:
+                    durum_cb(f"Dinleniyor ({int(sure_sn)} sn)... Konuşabilirsiniz.")
+                metin = self.tek_sefer_dinle(sure_sn=sure_sn)
+                basarili_cb(metin)
+            except Exception as hata:
+                hata_cb(str(hata))
+
+        t = threading.Thread(target=_is, daemon=True)
+        t.start()
