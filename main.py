@@ -1483,3 +1483,288 @@ class SesDinleyici:
 
         t = threading.Thread(target=_is, daemon=True)
         t.start()
+
+
+# ==============================================================================
+# BÖLÜM 4 — YAĞMUR: GÜNLÜK PLANLAYICI EKRANI
+# ==============================================================================
+
+TURKCE_AYLAR = (
+    "", "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
+    "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
+)
+TURKCE_GUNLER = (
+    "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar",
+)
+
+
+def tarihi_yaz(gun):
+    """Tarihi '6 Aralık 2026, Pazar' formatında metne çevirir."""
+    return f"{gun.day} {TURKCE_AYLAR[gun.month]} {gun.year}, {TURKCE_GUNLER[gun.weekday()]}"
+
+
+def gunluk_gorevleri_filtrele(db, gun, filtre="Tümü"):
+    """Belirli günün görevlerini filtreye göre döndürür."""
+    tarih_metni = gun.isoformat() if isinstance(gun, date) else str(gun)
+    gorevler = db.gorevleri_getir(tarih_metni)
+    if filtre == "Bekleyen":
+        return [g for g in gorevler if not g["is_done"]]
+    if filtre == "Tamamlanan":
+        return [g for g in gorevler if g["is_done"]]
+    return gorevler
+
+
+def gunluk_ilerleme(db, gun):
+    """Günün tamamlanan/toplam görev sayısını ve oranını döndürür."""
+    tarih_metni = gun.isoformat() if isinstance(gun, date) else str(gun)
+    gorevler = db.gorevleri_getir(tarih_metni)
+    toplam = len(gorevler)
+    biten = sum(1 for g in gorevler if g["is_done"])
+    oran = (biten / toplam) if toplam > 0 else 0.0
+    return {"completed": biten, "total": toplam, "ratio": round(oran, 3)}
+
+
+class PlanlayiciEkrani(_BASE_FRAME):
+    """Günlük yapılacaklar listesi ve ilerleme ekranı."""
+
+    def __init__(self, master, db, tema, degisim_cb=None):
+        super().__init__(master, fg_color="transparent")
+        self.db = db
+        self.tema = tema
+        self.degisim_cb = degisim_cb
+        self.aktif_gun = date.today()
+        self.aktif_filtre = "Tümü"
+        self._ekrani_kur()
+        self.yenile()
+
+    def _yazi(self, boyut, kalin=False):
+        return ctk.CTkFont(
+            family=self.tema["FONT_FAMILY"],
+            size=boyut,
+            weight="bold" if kalin else "normal",
+        )
+
+    def _ekrani_kur(self):
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(3, weight=1)
+
+        # Üst başlık ve gün değiştirme butonları
+        ust = ctk.CTkFrame(self, fg_color="transparent")
+        ust.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        ust.grid_columnconfigure(0, weight=1)
+
+        baslik_kutusu = ctk.CTkFrame(ust, fg_color="transparent")
+        baslik_kutusu.grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(
+            baslik_kutusu, text="Günlük Planlayıcı",
+            font=self._yazi(22, True), text_color=self.tema["TEXT_PRIMARY"],
+        ).pack(anchor="w")
+        self.tarih_etiketi = ctk.CTkLabel(
+            baslik_kutusu, text=tarihi_yaz(self.aktif_gun),
+            font=self._yazi(13), text_color=self.tema["TEXT_SECONDARY"],
+        )
+        self.tarih_etiketi.pack(anchor="w", pady=(2, 0))
+
+        butonlar = ctk.CTkFrame(ust, fg_color="transparent")
+        butonlar.grid(row=0, column=1, sticky="e")
+
+        ctk.CTkButton(
+            butonlar, text="◀", width=36, height=34,
+            fg_color=self.tema["BG_CARD"], hover_color=self.tema["BG_CARD_ALT"],
+            text_color=self.tema["TEXT_PRIMARY"], border_width=1, border_color=self.tema["BORDER"],
+            command=lambda: self._gun_kaydir(-1),
+        ).pack(side="left", padx=(0, 6))
+
+        ctk.CTkButton(
+            butonlar, text="Bugün", width=76, height=34,
+            fg_color=self.tema["ACCENT"], hover_color=self.tema["ACCENT_HOVER"],
+            font=self._yazi(13, True), command=self._bugune_git,
+        ).pack(side="left", padx=(0, 6))
+
+        ctk.CTkButton(
+            butonlar, text="▶", width=36, height=34,
+            fg_color=self.tema["BG_CARD"], hover_color=self.tema["BG_CARD_ALT"],
+            text_color=self.tema["TEXT_PRIMARY"], border_width=1, border_color=self.tema["BORDER"],
+            command=lambda: self._gun_kaydir(1),
+        ).pack(side="left")
+
+        # İlerleme kartı
+        ilerleme_karti = ctk.CTkFrame(
+            self, fg_color=self.tema["BG_CARD"],
+            border_width=1, border_color=self.tema["BORDER"], corner_radius=12,
+        )
+        ilerleme_karti.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+        ilerleme_karti.grid_columnconfigure(0, weight=1)
+
+        ust_satir = ctk.CTkFrame(ilerleme_karti, fg_color="transparent")
+        ust_satir.grid(row=0, column=0, sticky="ew", padx=16, pady=(12, 6))
+        ust_satir.grid_columnconfigure(0, weight=1)
+
+        self.ilerleme_etiketi = ctk.CTkLabel(
+            ust_satir, text="0 / 0 görev tamamlandı",
+            font=self._yazi(13, True), text_color=self.tema["TEXT_PRIMARY"],
+        )
+        self.ilerleme_etiketi.grid(row=0, column=0, sticky="w")
+
+        self.filtre_secici = ctk.CTkSegmentedButton(
+            ust_satir, values=["Tümü", "Bekleyen", "Tamamlanan"],
+            command=self._filtre_degisti,
+            selected_color=self.tema["ACCENT"], selected_hover_color=self.tema["ACCENT_HOVER"],
+            font=self._yazi(12),
+        )
+        self.filtre_secici.set("Tümü")
+        self.filtre_secici.grid(row=0, column=1, sticky="e")
+
+        self.ilerleme_cubugu = ctk.CTkProgressBar(
+            ilerleme_karti, height=8, progress_color=self.tema["ACCENT"],
+        )
+        self.ilerleme_cubugu.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 12))
+        self.ilerleme_cubugu.set(0)
+
+        # Hızlı görev ekleme alanı
+        ekle_karti = ctk.CTkFrame(
+            self, fg_color=self.tema["BG_CARD"],
+            border_width=1, border_color=self.tema["BORDER"], corner_radius=12,
+        )
+        ekle_karti.grid(row=2, column=0, sticky="ew", pady=(0, 12))
+        ekle_karti.grid_columnconfigure(0, weight=1)
+
+        self.gorev_kutusu = ctk.CTkEntry(
+            ekle_karti,
+            placeholder_text="Yeni görev ekle (örn. Veri Yapıları quiz tekrarı)...",
+            height=38, fg_color=self.tema["BG_INPUT"], border_color=self.tema["BORDER"],
+            font=self._yazi(13),
+        )
+        self.gorev_kutusu.grid(row=0, column=0, sticky="ew", padx=(14, 8), pady=12)
+        self.gorev_kutusu.bind("<Return>", lambda _e: self._gorev_ekle())
+
+        self.kategori_secici = ctk.CTkOptionMenu(
+            ekle_karti, values=["Ders", "Sınav", "Quiz", "Ödev", "Kişisel"],
+            width=105, height=38, fg_color=self.tema["BG_CARD_ALT"],
+            button_color=self.tema["ACCENT"], text_color=self.tema["TEXT_PRIMARY"],
+            font=self._yazi(12),
+        )
+        self.kategori_secici.set("Ders")
+        self.kategori_secici.grid(row=0, column=1, padx=4, pady=12)
+
+        self.oncelik_secici = ctk.CTkOptionMenu(
+            ekle_karti, values=["Düşük", "Orta", "Yüksek"],
+            width=96, height=38, fg_color=self.tema["BG_CARD_ALT"],
+            button_color=self.tema["ACCENT"], text_color=self.tema["TEXT_PRIMARY"],
+            font=self._yazi(12),
+        )
+        self.oncelik_secici.set("Orta")
+        self.oncelik_secici.grid(row=0, column=2, padx=4, pady=12)
+
+        ctk.CTkButton(
+            ekle_karti, text="+ Ekle", width=84, height=38,
+            fg_color=self.tema["ACCENT"], hover_color=self.tema["ACCENT_HOVER"],
+            font=self._yazi(13, True), command=self._gorev_ekle,
+        ).grid(row=0, column=3, padx=(4, 14), pady=12)
+
+        # Kaydırılabilir görev listesi
+        self.liste_alani = ctk.CTkScrollableFrame(
+            self, fg_color=self.tema["BG_CARD"],
+            border_width=1, border_color=self.tema["BORDER"], corner_radius=12,
+        )
+        self.liste_alani.grid(row=3, column=0, sticky="nsew")
+        self.liste_alani.grid_columnconfigure(0, weight=1)
+
+    def _gun_kaydir(self, fark):
+        self.aktif_gun = self.aktif_gun + timedelta(days=fark)
+        self.yenile()
+
+    def _bugune_git(self):
+        self.aktif_gun = date.today()
+        self.yenile()
+
+    def _filtre_degisti(self, deger):
+        self.aktif_filtre = deger
+        self.yenile()
+
+    def _gorev_ekle(self):
+        baslik = self.gorev_kutusu.get().strip()
+        if not baslik:
+            return
+        self.db.gorev_ekle(
+            self.aktif_gun.isoformat(),
+            baslik,
+            self.kategori_secici.get(),
+            self.oncelik_secici.get(),
+        )
+        self.gorev_kutusu.delete(0, "end")
+        self.yenile()
+        if self.degisim_cb:
+            self.degisim_cb()
+
+    def _gorev_isaretle(self, gorev_id, degisken):
+        self.db.gorev_durumu_degistir(gorev_id, degisken.get())
+        self.yenile()
+        if self.degisim_cb:
+            self.degisim_cb()
+
+    def _gorev_sil(self, gorev_id):
+        self.db.gorev_sil(gorev_id)
+        self.yenile()
+        if self.degisim_cb:
+            self.degisim_cb()
+
+    def yenile(self):
+        self.tarih_etiketi.configure(text=tarihi_yaz(self.aktif_gun))
+        ilerleme = gunluk_ilerleme(self.db, self.aktif_gun)
+        self.ilerleme_etiketi.configure(text=f"{ilerleme['completed']} / {ilerleme['total']} görev tamamlandı")
+        self.ilerleme_cubugu.set(ilerleme["ratio"])
+
+        for w in self.liste_alani.winfo_children():
+            w.destroy()
+
+        gorevler = gunluk_gorevleri_filtrele(self.db, self.aktif_gun, self.aktif_filtre)
+        if not gorevler:
+            ctk.CTkLabel(
+                self.liste_alani,
+                text="Bu tarih ve filtre için kayıtlı görev bulunmuyor.",
+                font=self._yazi(13), text_color=self.tema["TEXT_MUTED"],
+            ).grid(row=0, column=0, pady=36)
+            return
+
+        for idx, g in enumerate(gorevler):
+            satir = ctk.CTkFrame(self.liste_alani, fg_color=self.tema["BG_CARD_ALT"], corner_radius=10)
+            satir.grid(row=idx, column=0, sticky="ew", padx=10, pady=5)
+            satir.grid_columnconfigure(1, weight=1)
+
+            var = ctk.BooleanVar(value=g["is_done"])
+            ctk.CTkCheckBox(
+                satir, text="", width=24, variable=var,
+                checkbox_width=20, checkbox_height=20, fg_color=self.tema["ACCENT"],
+                command=lambda gid=g["id"], v=var: self._gorev_isaretle(gid, v),
+            ).grid(row=0, column=0, padx=(12, 6), pady=10)
+
+            yazi_rengi = self.tema["TEXT_MUTED"] if g["is_done"] else self.tema["TEXT_PRIMARY"]
+            ctk.CTkLabel(
+                satir, text=g["title"], font=self._yazi(13), text_color=yazi_rengi, anchor="w",
+            ).grid(row=0, column=1, sticky="ew", padx=4)
+
+            ctk.CTkLabel(
+                satir, text=g["category"], font=self._yazi(11),
+                fg_color=self.tema["ACCENT_SOFT"], text_color=self.tema["TEXT_PRIMARY"],
+                corner_radius=6, padx=8, pady=2,
+            ).grid(row=0, column=2, padx=6)
+
+            if g["priority"] == "Yüksek":
+                renk, arka = self.tema["DANGER"], self.tema["DANGER_BG"]
+            elif g["priority"] == "Düşük":
+                renk, arka = self.tema["SUCCESS"], self.tema["SUCCESS_BG"]
+            else:
+                renk, arka = self.tema["WARNING"], self.tema["WARNING_BG"]
+
+            ctk.CTkLabel(
+                satir, text=g["priority"], font=self._yazi(11, True),
+                fg_color=arka, text_color=renk, corner_radius=6, padx=8, pady=2,
+            ).grid(row=0, column=3, padx=6)
+
+            ctk.CTkButton(
+                satir, text="Sil", width=46, height=28,
+                fg_color="transparent", hover_color=self.tema["DANGER_BG"],
+                text_color=self.tema["DANGER"], font=self._yazi(12),
+                command=lambda gid=g["id"]: self._gorev_sil(gid),
+            ).grid(row=0, column=4, padx=(4, 10))
