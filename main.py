@@ -2546,3 +2546,489 @@ class DerslerEkrani(_BASE_FRAME):
         self.yenile()
         if self.degisim_cb:
             self.degisim_cb()
+
+
+# ==============================================================================
+# BÖLÜM 6 — FATMA: TEMA, GENEL BAKIŞ (DASHBOARD) VE ANA UYGULAMA
+# ==============================================================================
+
+TEMA = {
+    "BG_MAIN": ("#F4F6F9", "#0F172A"),
+    "BG_SIDEBAR": ("#EBF0F5", "#111C33"),
+    "BG_CARD": ("#FFFFFF", "#1E293B"),
+    "BG_CARD_ALT": ("#F8FAFC", "#253349"),
+    "BG_INPUT": ("#F1F5F9", "#0F172A"),
+    "BORDER": ("#CBD5E1", "#334155"),
+    "ACCENT": ("#1D4ED8", "#3B82F6"),
+    "ACCENT_HOVER": ("#1E40AF", "#2563EB"),
+    "ACCENT_SOFT": ("#DBEAFE", "#1E3A5F"),
+    "TEXT_PRIMARY": ("#0F172A", "#F1F5F9"),
+    "TEXT_SECONDARY": ("#475569", "#94A3B8"),
+    "TEXT_MUTED": ("#64748B", "#64748B"),
+    "SUCCESS": ("#15803D", "#4ADE80"),
+    "SUCCESS_BG": ("#DCFCE7", "#143326"),
+    "WARNING": ("#B45309", "#FBBF24"),
+    "WARNING_BG": ("#FEF3C7", "#3B2B14"),
+    "DANGER": ("#B91C1C", "#F87171"),
+    "DANGER_BG": ("#FEE2E2", "#3B1A1E"),
+    "FONT_FAMILY": "Segoe UI",
+}
+
+
+class GenelBakisEkrani(_BASE_FRAME):
+    """DNO, Sene Sonu, GANO kartları ve bugünün özeti ekranı."""
+
+    def __init__(self, master, db, tema, ekran_degistir_cb):
+        super().__init__(master, fg_color="transparent")
+        self.db = db
+        self.tema = tema
+        self.ekran_degistir_cb = ekran_degistir_cb
+        self._ekrani_kur()
+        self.yenile()
+
+    def _yazi(self, boyut, kalin=False):
+        return ctk.CTkFont(
+            family=self.tema["FONT_FAMILY"],
+            size=boyut,
+            weight="bold" if kalin else "normal",
+        )
+
+    def _kpi_karti_olustur(self, ebeveyn, sutun, baslik):
+        sol_bosluk = 0 if sutun == 0 else 6
+        sag_bosluk = 0 if sutun == 3 else 6
+        kart = ctk.CTkFrame(
+            ebeveyn, fg_color=self.tema["BG_CARD"],
+            border_width=1, border_color=self.tema["BORDER"], corner_radius=12,
+        )
+        kart.grid(row=0, column=sutun, sticky="ew", padx=(sol_bosluk, sag_bosluk))
+
+        ctk.CTkLabel(
+            kart, text=baslik, font=self._yazi(12), text_color=self.tema["TEXT_SECONDARY"],
+        ).pack(anchor="w", padx=14, pady=(12, 2))
+
+        deger_lbl = ctk.CTkLabel(
+            kart, text="0.00", font=self._yazi(24, True), text_color=self.tema["ACCENT"],
+        )
+        deger_lbl.pack(anchor="w", padx=14)
+
+        alt_lbl = ctk.CTkLabel(
+            kart, text="-", font=self._yazi(11), text_color=self.tema["TEXT_MUTED"],
+        )
+        alt_lbl.pack(anchor="w", padx=14, pady=(2, 12))
+        return deger_lbl, alt_lbl
+
+    def _ekrani_kur(self):
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(2, weight=1)
+
+        ust = ctk.CTkFrame(self, fg_color="transparent")
+        ust.grid(row=0, column=0, sticky="ew", pady=(0, 14))
+        ust.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            ust, text="Genel Bakış", font=self._yazi(22, True), text_color=self.tema["TEXT_PRIMARY"],
+        ).grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(
+            ust,
+            text="Gazi Üniversitesi dönem sonu, sene sonu, genel not ortalamanız ve bugünkü planınız",
+            font=self._yazi(13), text_color=self.tema["TEXT_SECONDARY"],
+        ).grid(row=1, column=0, sticky="w", pady=(2, 0))
+
+        kpi_satiri = ctk.CTkFrame(self, fg_color="transparent")
+        kpi_satiri.grid(row=1, column=0, sticky="ew", pady=(0, 14))
+        kpi_satiri.grid_columnconfigure((0, 1, 2, 3), weight=1)
+
+        self.kpi_dno_deger, self.kpi_dno_alt = self._kpi_karti_olustur(kpi_satiri, 0, "Son Tamamlanan Dönem (DNO)")
+        self.kpi_yil_deger, self.kpi_yil_alt = self._kpi_karti_olustur(kpi_satiri, 1, "Sene Sonu Ortalaması")
+        self.kpi_gano_deger, self.kpi_gano_alt = self._kpi_karti_olustur(kpi_satiri, 2, "Genel Ortalama (GANO)")
+        self.kpi_gorev_deger, self.kpi_gorev_alt = self._kpi_karti_olustur(kpi_satiri, 3, "Bugünün Görevleri")
+
+        orta = ctk.CTkFrame(self, fg_color="transparent")
+        orta.grid(row=2, column=0, sticky="nsew", pady=(0, 14))
+        orta.grid_columnconfigure(0, weight=3)
+        orta.grid_columnconfigure(1, weight=2)
+        orta.grid_rowconfigure(0, weight=1)
+
+        sol_kart = ctk.CTkFrame(
+            orta, fg_color=self.tema["BG_CARD"],
+            border_width=1, border_color=self.tema["BORDER"], corner_radius=12,
+        )
+        sol_kart.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        sol_kart.grid_columnconfigure(0, weight=1)
+        sol_kart.grid_rowconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            sol_kart, text="Dönem ve Sene Sonu Ortalamaları",
+            font=self._yazi(15, True), text_color=self.tema["TEXT_PRIMARY"],
+        ).grid(row=0, column=0, sticky="w", padx=16, pady=(12, 6))
+
+        self.ozet_listesi = ctk.CTkScrollableFrame(sol_kart, fg_color="transparent")
+        self.ozet_listesi.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 10))
+        self.ozet_listesi.grid_columnconfigure(0, weight=1)
+
+        sag_kart = ctk.CTkFrame(
+            orta, fg_color=self.tema["BG_CARD"],
+            border_width=1, border_color=self.tema["BORDER"], corner_radius=12,
+        )
+        sag_kart.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+        sag_kart.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            sag_kart, text="Gazi Üniversitesi Not Sistemi",
+            font=self._yazi(15, True), text_color=self.tema["TEXT_PRIMARY"],
+        ).grid(row=0, column=0, sticky="w", padx=16, pady=(12, 8))
+
+        tablo_alani = ctk.CTkFrame(sag_kart, fg_color="transparent")
+        tablo_alani.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 8))
+        tablo_alani.grid_columnconfigure((0, 1, 2, 3), weight=1)
+
+        for idx, (harf, katsayi, alt_p, ust_p, durum) in enumerate(GAZI_NOT_TABLOSU):
+            arka = self.tema["BG_CARD_ALT"] if idx % 2 == 0 else "transparent"
+            satir = ctk.CTkFrame(tablo_alani, fg_color=arka, corner_radius=6)
+            satir.grid(row=idx, column=0, columnspan=4, sticky="ew", pady=1)
+            satir.grid_columnconfigure(3, weight=1)
+
+            ctk.CTkLabel(satir, text=harf, width=38, font=self._yazi(12, True), text_color=self.tema["ACCENT"]).grid(row=0, column=0, padx=8, pady=2)
+            ctk.CTkLabel(satir, text=f"{katsayi:.2f}", width=44, font=self._yazi(12), text_color=self.tema["TEXT_PRIMARY"]).grid(row=0, column=1, padx=4)
+            ctk.CTkLabel(satir, text=f"{alt_p}-{ust_p}", width=60, font=self._yazi(11), text_color=self.tema["TEXT_SECONDARY"]).grid(row=0, column=2, padx=4)
+            ctk.CTkLabel(satir, text=durum, font=self._yazi(11), text_color=self.tema["TEXT_MUTED"], anchor="e").grid(row=0, column=3, sticky="e", padx=8)
+
+        ctk.CTkLabel(
+            sag_kart,
+            text="*DC ve DD koşullu geçer notlardır; dönem/genel ortalamanın en az 2.00 olması gerekir.",
+            font=self._yazi(11), text_color=self.tema["TEXT_MUTED"], wraplength=320, justify="left",
+        ).grid(row=2, column=0, sticky="w", padx=16, pady=(4, 12))
+
+        alt_kart = ctk.CTkFrame(
+            self, fg_color=self.tema["BG_CARD"],
+            border_width=1, border_color=self.tema["BORDER"], corner_radius=12,
+        )
+        alt_kart.grid(row=3, column=0, sticky="ew")
+        alt_kart.grid_columnconfigure(0, weight=1)
+
+        alt_ust = ctk.CTkFrame(alt_kart, fg_color="transparent")
+        alt_ust.grid(row=0, column=0, sticky="ew", padx=16, pady=(12, 6))
+        alt_ust.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            alt_ust, text="Bugünün Yapılacakları",
+            font=self._yazi(15, True), text_color=self.tema["TEXT_PRIMARY"],
+        ).grid(row=0, column=0, sticky="w")
+
+        buton_grubu = ctk.CTkFrame(alt_ust, fg_color="transparent")
+        buton_grubu.grid(row=0, column=1, sticky="e")
+
+        ctk.CTkButton(
+            buton_grubu, text="Dersler & Final Hesapla", height=30,
+            fg_color=self.tema["BG_CARD_ALT"], hover_color=self.tema["ACCENT_SOFT"],
+            text_color=self.tema["TEXT_PRIMARY"], border_width=1, border_color=self.tema["BORDER"],
+            font=self._yazi(12), command=lambda: self.ekran_degistir_cb("dersler"),
+        ).pack(side="left", padx=(0, 8))
+
+        ctk.CTkButton(
+            buton_grubu, text="Planlayıcıya Git", height=30,
+            fg_color=self.tema["ACCENT"], hover_color=self.tema["ACCENT_HOVER"],
+            font=self._yazi(12, True), command=lambda: self.ekran_degistir_cb("planlayici"),
+        ).pack(side="left")
+
+        self.bugun_gorev_kutusu = ctk.CTkFrame(alt_kart, fg_color="transparent")
+        self.bugun_gorev_kutusu.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 12))
+        self.bugun_gorev_kutusu.grid_columnconfigure(0, weight=1)
+
+    def yenile(self):
+        donemler = self.db.donemleri_getir()
+        tum_dersler = self.db.tum_dersleri_getir()
+        d_ozetleri = donem_ozetleri(donemler, tum_dersler)
+        y_ozetleri = sene_sonu_ozetleri(donemler, tum_dersler)
+        gano = gano_hesapla(tum_dersler)
+
+        biten_donemler = [d for d in d_ozetleri if d["completed_courses"] > 0]
+        son_donem = biten_donemler[-1] if biten_donemler else (d_ozetleri[-1] if d_ozetleri else None)
+        if son_donem:
+            self.kpi_dno_deger.configure(text=f"{son_donem['gpa']:.2f}")
+            self.kpi_dno_alt.configure(text=f"{son_donem['label']} ({son_donem['total_credits']:g} kredi)")
+        else:
+            self.kpi_dno_deger.configure(text="0.00")
+            self.kpi_dno_alt.configure(text="Henüz dönem yok")
+
+        biten_yillar = [y for y in y_ozetleri if y["completed_courses"] > 0]
+        son_yil = biten_yillar[-1] if biten_yillar else (y_ozetleri[-1] if y_ozetleri else None)
+        if son_yil:
+            self.kpi_yil_deger.configure(text=f"{son_yil['gpa']:.2f}")
+            self.kpi_yil_alt.configure(text=son_yil["label"])
+        else:
+            self.kpi_yil_deger.configure(text="0.00")
+            self.kpi_yil_alt.configure(text="Veri bekleniyor")
+
+        self.kpi_gano_deger.configure(text=f"{gano['gpa']:.2f}")
+        self.kpi_gano_alt.configure(text=f"{gano['completed_courses']}/{gano['total_courses']} ders · {gano['total_credits']:g} kredi")
+
+        ilerleme = gunluk_ilerleme(self.db, date.today())
+        self.kpi_gorev_deger.configure(text=f"{ilerleme['completed']}/{ilerleme['total']}")
+        self.kpi_gorev_alt.configure(text=f"Bugünkü ilerleme %{int(ilerleme['ratio'] * 100)}")
+
+        for w in self.ozet_listesi.winfo_children():
+            w.destroy()
+
+        satir = 0
+        for yo in y_ozetleri:
+            kart = ctk.CTkFrame(self.ozet_listesi, fg_color=self.tema["ACCENT_SOFT"], corner_radius=8)
+            kart.grid(row=satir, column=0, sticky="ew", padx=6, pady=(6, 3))
+            kart.grid_columnconfigure(0, weight=1)
+            ctk.CTkLabel(
+                kart, text=f"{yo['label']}   —   {yo['total_credits']:g} kredi",
+                font=self._yazi(12, True), text_color=self.tema["TEXT_PRIMARY"],
+            ).grid(row=0, column=0, sticky="w", padx=12, pady=7)
+            ctk.CTkLabel(
+                kart, text=f"{yo['gpa']:.2f}", font=self._yazi(14, True), text_color=self.tema["ACCENT"],
+            ).grid(row=0, column=1, sticky="e", padx=12, pady=7)
+            satir += 1
+
+            ilgili = [
+                do for do in d_ozetleri
+                if do["term"]["year_number"] == yo["year_number"] and do["term"]["academic_year"] == yo["academic_year"]
+            ]
+            for do in ilgili:
+                alt = ctk.CTkFrame(self.ozet_listesi, fg_color=self.tema["BG_CARD_ALT"], corner_radius=8)
+                alt.grid(row=satir, column=0, sticky="ew", padx=(20, 6), pady=2)
+                alt.grid_columnconfigure(0, weight=1)
+                durum = f"{do['completed_courses']}/{do['total_courses']} ders tamam" if do["total_courses"] > 0 else "Ders yok"
+                ctk.CTkLabel(
+                    alt, text=f"{do['term']['semester_name']} Dönemi (DNO)  ·  {durum}",
+                    font=self._yazi(12), text_color=self.tema["TEXT_SECONDARY"],
+                ).grid(row=0, column=0, sticky="w", padx=10, pady=6)
+                ctk.CTkLabel(
+                    alt, text=f"{do['gpa']:.2f}" if do["completed_courses"] > 0 else "Devam",
+                    font=self._yazi(13, True), text_color=self.tema["TEXT_PRIMARY"],
+                ).grid(row=0, column=1, sticky="e", padx=10, pady=6)
+                satir += 1
+
+        for w in self.bugun_gorev_kutusu.winfo_children():
+            w.destroy()
+
+        bugun_gorevler = gunluk_gorevleri_filtrele(self.db, date.today())[:4]
+        if not bugun_gorevler:
+            ctk.CTkLabel(
+                self.bugun_gorev_kutusu, text="Bugün için planlanmış görev bulunmuyor.",
+                font=self._yazi(12), text_color=self.tema["TEXT_MUTED"],
+            ).grid(row=0, column=0, sticky="w", pady=6)
+            return
+
+        for idx, g in enumerate(bugun_gorevler):
+            isaret = "[✓]" if g["is_done"] else "[  ]"
+            renk = self.tema["TEXT_MUTED"] if g["is_done"] else self.tema["TEXT_PRIMARY"]
+            ctk.CTkLabel(
+                self.bugun_gorev_kutusu,
+                text=f"{isaret}  {g['title']}   ({g['category']} · {g['priority']})",
+                font=self._yazi(12), text_color=renk, anchor="w",
+            ).grid(row=idx, column=0, sticky="ew", pady=2)
+
+
+class GaziAsistanUygulamasi(_BASE_APP):
+    """Tüm 6 modülü tek pencerede birleştiren ana masaüstü uygulaması."""
+
+    def __init__(self, db_path=None):
+        super().__init__()
+        ctk.set_appearance_mode("dark")
+        ctk.set_default_color_theme("blue")
+
+        self.title("Gazi Öğrenci Asistanı")
+        self.geometry("1200x760")
+        self.minsize(1020, 660)
+        self.configure(fg_color=TEMA["BG_MAIN"])
+
+        self.db = Veritabani(db_path=db_path)
+        self.db.ornek_veri_yukle()
+        self.ses_dinleyici = SesDinleyici()
+
+        self.menu_butonlari = {}
+        self.ekranlar = {}
+        self._iskeleti_kur()
+        self.ekran_goster("genel")
+
+    def _yazi(self, boyut, kalin=False):
+        return ctk.CTkFont(
+            family=TEMA["FONT_FAMILY"],
+            size=boyut,
+            weight="bold" if kalin else "normal",
+        )
+
+    def _iskeleti_kur(self):
+        self.grid_columnconfigure(0, weight=0, minsize=230)
+        self.grid_columnconfigure(1, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        yan_menu = ctk.CTkFrame(self, fg_color=TEMA["BG_SIDEBAR"], corner_radius=0, border_width=0)
+        yan_menu.grid(row=0, column=0, sticky="nsew")
+        yan_menu.grid_rowconfigure(5, weight=1)
+        yan_menu.grid_columnconfigure(0, weight=1)
+
+        logo_kutusu = ctk.CTkFrame(yan_menu, fg_color="transparent")
+        logo_kutusu.grid(row=0, column=0, sticky="ew", padx=18, pady=(22, 18))
+
+        ctk.CTkLabel(
+            logo_kutusu, text="GAZİ ÜNİVERSİTESİ", font=self._yazi(11, True), text_color=TEMA["ACCENT"],
+        ).pack(anchor="w")
+        ctk.CTkLabel(
+            logo_kutusu, text="Öğrenci Asistanı", font=self._yazi(20, True), text_color=TEMA["TEXT_PRIMARY"],
+        ).pack(anchor="w", pady=(2, 0))
+
+        menuler = [
+            ("genel", "Genel Bakış"),
+            ("dersler", "Dersler & Notlar"),
+            ("planlayici", "Günlük Planlayıcı"),
+        ]
+        for idx, (anahtar, etiket) in enumerate(menuler, start=1):
+            btn = ctk.CTkButton(
+                yan_menu, text=f"  {etiket}", anchor="w", height=42, corner_radius=10,
+                fg_color="transparent", hover_color=TEMA["ACCENT_SOFT"],
+                text_color=TEMA["TEXT_PRIMARY"], font=self._yazi(14, True),
+                command=lambda k=anahtar: self.ekran_goster(k),
+            )
+            btn.grid(row=idx, column=0, sticky="ew", padx=14, pady=4)
+            self.menu_butonlari[anahtar] = btn
+
+        # Bölüm / Müfredat seçici
+        mufredat_kutusu = ctk.CTkFrame(
+            yan_menu, fg_color=TEMA["BG_CARD"],
+            border_width=1, border_color=TEMA["BORDER"], corner_radius=10,
+        )
+        mufredat_kutusu.grid(row=4, column=0, sticky="ew", padx=14, pady=(14, 4))
+        mufredat_kutusu.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            mufredat_kutusu, text="Bölüm / Müfredat", font=self._yazi(12, True), text_color=TEMA["TEXT_PRIMARY"],
+        ).grid(row=0, column=0, sticky="w", padx=10, pady=(10, 4))
+
+        self._etiketten_koda = {ad: kod for kod, ad in MUFREDAT_LISTESI}
+        self._koddan_etikete = {kod: ad for kod, ad in MUFREDAT_LISTESI}
+
+        self.mufredat_secici = ctk.CTkOptionMenu(
+            mufredat_kutusu, values=[ad for _, ad in MUFREDAT_LISTESI],
+            fg_color=TEMA["BG_CARD_ALT"], button_color=TEMA["ACCENT"],
+            text_color=TEMA["TEXT_PRIMARY"], font=self._yazi(11),
+        )
+        aktif_kod = self.db.ayar_al("active_curriculum", "custom") or "custom"
+        self.mufredat_secici.set(self._koddan_etikete.get(aktif_kod, "Özelleştirilmiş"))
+        self.mufredat_secici.grid(row=1, column=0, sticky="ew", padx=10, pady=(0, 8))
+
+        ctk.CTkButton(
+            mufredat_kutusu, text="Müfredatı Yükle", height=30,
+            fg_color=TEMA["ACCENT"], hover_color=TEMA["ACCENT_HOVER"],
+            font=self._yazi(12, True), command=self._mufredat_onayi_ac,
+        ).grid(row=2, column=0, sticky="ew", padx=10, pady=(0, 10))
+
+        # Alt kısım: Tema anahtarı ve bilgi
+        alt = ctk.CTkFrame(yan_menu, fg_color="transparent")
+        alt.grid(row=6, column=0, sticky="ew", padx=18, pady=18)
+
+        self.tema_anahtari = ctk.CTkSwitch(
+            alt, text="Açık Tema", font=self._yazi(12), text_color=TEMA["TEXT_SECONDARY"],
+            progress_color=TEMA["ACCENT"], command=self._tema_degistir,
+        )
+        self.tema_anahtari.pack(anchor="w", pady=(0, 10))
+
+        ctk.CTkLabel(
+            alt, text="Gazi Mutlak Not Sistemi\n6 Kişilik Sade Sürüm",
+            font=self._yazi(11), text_color=TEMA["TEXT_MUTED"], justify="left",
+        ).pack(anchor="w")
+
+        self.icerik_alani = ctk.CTkFrame(self, fg_color="transparent")
+        self.icerik_alani.grid(row=0, column=1, sticky="nsew", padx=20, pady=18)
+        self.icerik_alani.grid_rowconfigure(0, weight=1)
+        self.icerik_alani.grid_columnconfigure(0, weight=1)
+
+        self.ekranlar["genel"] = GenelBakisEkrani(self.icerik_alani, self.db, TEMA, self.ekran_goster)
+        self.ekranlar["dersler"] = DerslerEkrani(self.icerik_alani, self.db, self.ses_dinleyici, TEMA, self.her_seyi_yenile)
+        self.ekranlar["planlayici"] = PlanlayiciEkrani(self.icerik_alani, self.db, TEMA, self.her_seyi_yenile)
+
+    def _mufredat_onayi_ac(self):
+        secili_ad = self.mufredat_secici.get()
+        kod = self._etiketten_koda.get(secili_ad)
+        if not kod or kod not in MUFREDATLAR:
+            return
+
+        pencere = ctk.CTkToplevel(self)
+        pencere.title("Müfredatı Yükle")
+        pencere.geometry("420x210")
+        pencere.grab_set()
+
+        ctk.CTkLabel(
+            pencere, text=MUFREDATLAR[kod]["name"], font=self._yazi(15, True), text_color=TEMA["TEXT_PRIMARY"],
+        ).pack(anchor="w", padx=20, pady=(16, 4))
+
+        ctk.CTkLabel(
+            pencere,
+            text="Seçili müfredat yüklensin mi?\nMevcut dönem ve dersler bu müfredatla değiştirilir,\ngünlük planlayıcı görevleriniz korunur.",
+            font=self._yazi(12), text_color=TEMA["TEXT_SECONDARY"], justify="left",
+        ).pack(anchor="w", padx=20, pady=(0, 16))
+
+        buton_satiri = ctk.CTkFrame(pencere, fg_color="transparent")
+        buton_satiri.pack(fill="x", padx=20, pady=(0, 14))
+
+        def _uygula():
+            self.db.mufredat_yukle(kod)
+            ders_ekrani = self.ekranlar.get("dersler")
+            if ders_ekrani is not None:
+                ders_ekrani.secili_donem_id = None
+                ders_ekrani.secili_ders_id = None
+            pencere.destroy()
+            self.her_seyi_yenile()
+            self.ekran_goster("dersler")
+
+        ctk.CTkButton(
+            buton_satiri, text="Vazgeç", width=100, fg_color="transparent",
+            border_width=1, border_color=TEMA["BORDER"], text_color=TEMA["TEXT_PRIMARY"],
+            command=pencere.destroy,
+        ).pack(side="right", padx=(8, 0))
+
+        ctk.CTkButton(
+            buton_satiri, text="Evet, Yükle", width=120,
+            fg_color=TEMA["ACCENT"], hover_color=TEMA["ACCENT_HOVER"],
+            font=self._yazi(12, True), command=_uygula,
+        ).pack(side="right")
+
+    def _tema_degistir(self):
+        mod = "light" if self.tema_anahtari.get() == 1 else "dark"
+        ctk.set_appearance_mode(mod)
+
+    def her_seyi_yenile(self):
+        for ekran in self.ekranlar.values():
+            if hasattr(ekran, "yenile"):
+                ekran.yenile()
+
+    def ekran_goster(self, anahtar):
+        if anahtar not in self.ekranlar:
+            return
+        for k, cerceve in self.ekranlar.items():
+            if k == anahtar:
+                cerceve.grid(row=0, column=0, sticky="nsew")
+                if hasattr(cerceve, "yenile"):
+                    cerceve.yenile()
+            else:
+                cerceve.grid_forget()
+
+        for k, btn in self.menu_butonlari.items():
+            if k == anahtar:
+                btn.configure(fg_color=TEMA["ACCENT"], text_color="#FFFFFF")
+            else:
+                btn.configure(fg_color="transparent", text_color=TEMA["TEXT_PRIMARY"])
+
+
+def baslat():
+    if ctk is None:
+        print("Eksik paket: customtkinter yüklü değil.")
+        print("Lütfen önce VS Code terminalinde şu komutu çalıştırın:")
+        print(r"  .\.venv\Scripts\pip.exe install -r requirements.txt")
+        sys.exit(1)
+
+    uygulama = GaziAsistanUygulamasi()
+    uygulama.lift()
+    uygulama.attributes("-topmost", True)
+    uygulama.after(300, lambda: uygulama.attributes("-topmost", False))
+    uygulama.focus_force()
+    uygulama.mainloop()
+
+
+if __name__ == "__main__":
+    baslat()

@@ -1,6 +1,6 @@
 # Gazi Öğrenci Asistanı
 
-Gazi Üniversitesi öğrencileri için Python ve CustomTkinter ile geliştirilmiş, **6 kişilik modüler ekip çalışması** olarak tasarlanmış masaüstü öğrenci asistanı uygulamasıdır.
+Gazi Üniversitesi öğrencileri için sade Python diliyle yazılmış ve **6 kişilik modüler iş bölümüyle tek dosyada (`main.py`) birleştirilmiş** masaüstü öğrenci asistanı uygulamasıdır.
 
 ## Özellikler
 - **Gazi Üniversitesi Müfredat Seçici:** Sol menüden **Özelleştirilmiş**, **Gazi EEM (%100 İng.)**, **Gazi EEM (%30 İng.)**, **Gazi Makina Müh.** veya **Gazi Endüstri Müh.** (8 dönem, 240 AKTS) profillerini tek tıkla yükleyip düzenleyebilme.
@@ -11,9 +11,17 @@ Gazi Üniversitesi öğrencileri için Python ve CustomTkinter ile geliştirilmi
 - **Günlük Planlayıcı:** Tarih bazlı yapılacaklar listesi, kategori/öncelik seçimi ve günlük ilerleme takibi.
 - **Sakin ve Modern Arayüz:** Koyu ve Açık tema desteğiyle göz yormayan Gazi laciverti & arduvaz tasarımı.
 
+## Kod Yapısı (Tek Dosya — `main.py`)
+- **Bölüm 1 (Beray):** `MUFREDATLAR`, `Veritabani` (SQLite kayıt ve müfredat yükleme)
+- **Bölüm 2 (Ali):** `GAZI_NOT_TABLOSU`, `dersi_hesapla()`, `ortalama_hesapla()`, `final_hedefi_hesapla()`
+- **Bölüm 3 (Azra):** `sayilari_rakama_cevir()`, `komut_coz()`, `SesDinleyici`
+- **Bölüm 4 (Yağmur):** `gunluk_gorevleri_filtrele()`, `gunluk_ilerleme()`, `PlanlayiciEkrani`
+- **Bölüm 5 (Selen):** `DerslerEkrani`
+- **Bölüm 6 (Fatma):** `TEMA`, `GenelBakisEkrani`, `GaziAsistanUygulamasi`, `baslat()`
+
 ## Kurulum ve Çalıştırma (VS Code)
 1. Klasörü VS Code ile açın (`C:\python\gazi-ogrenci-asistani`).
-2. Sanal ortam zaten `.venv` içinde hazırdır. Gerekirse bağımlılıkları kurmak için:
+2. Gerekirse bağımlılıkları kurmak için:
    ```powershell
    .\.venv\Scripts\pip.exe install -r requirements.txt
    ```
@@ -23,5 +31,5 @@ Gazi Üniversitesi öğrencileri için Python ve CustomTkinter ile geliştirilmi
    ```
 4. Testleri çalıştırmak için:
    ```powershell
-   .\.venv\Scripts\python.exe -m unittest discover -s tests -v
+   .\.venv\Scripts\python.exe -m unittest test_main.py -v
    ```
