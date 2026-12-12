@@ -818,3 +818,247 @@ class Veritabani:
         g4 = self.gorev_ekle(bugun_str, "Gazi Öğrenci Bilgi Sistemi ders programını kontrol et", "Kişisel", "Düşük")
         self.gorev_durumu_degistir(g4["id"], True)
         self.gorev_ekle(yarin_str, "Veri Yapıları laboratuvar raporu teslimi", "Ödev", "Yüksek", c7["id"])
+
+
+# ==============================================================================
+# BÖLÜM 2 — ALİ: GAZİ NOT SİSTEMİ, ORTALAMALAR VE FİNAL HESAPLAYICI
+# ==============================================================================
+
+# (Harf, 4'lük Katsayı, Alt Puan, Üst Puan, Başarı Durumu)
+GAZI_NOT_TABLOSU = [
+    ("AA", 4.00, 90, 100, "Başarılı"),
+    ("BA", 3.50, 80, 89, "Başarılı"),
+    ("BB", 3.00, 70, 79, "Başarılı"),
+    ("CB", 2.50, 65, 69, "Başarılı"),
+    ("CC", 2.00, 60, 64, "Başarılı"),
+    ("DC", 1.50, 55, 59, "Koşullu Geçer*"),
+    ("DD", 1.00, 50, 54, "Koşullu Geçer*"),
+    ("FD", 0.50, 41, 49, "Başarısız"),
+    ("FF", 0.00, 0, 40, "Başarısız"),
+]
+
+
+def puandan_harf_notu(puan):
+    """100 üzerinden puanı Gazi harf notu ve 4'lük katsayıya çevirir."""
+    temiz = float(puan)
+    if temiz < 0:
+        temiz = 0.0
+    if temiz > 100:
+        temiz = 100.0
+    temiz = round(temiz, 2)
+
+    for harf, katsayi, alt, ust, durum in GAZI_NOT_TABLOSU:
+        if temiz >= alt:
+            return {
+                "letter": harf,
+                "point": katsayi,
+                "min_score": alt,
+                "max_score": ust,
+                "status": durum,
+            }
+    return {"letter": "FF", "point": 0.0, "min_score": 0, "max_score": 40, "status": "Başarısız"}
+
+
+def kosullu_gecti_mi(harf, ortalama):
+    """DC ve DD notları için 2.00 ortalama şartını kontrol eder."""
+    kod = harf.strip().upper()
+    if kod in ("AA", "BA", "BB", "CB", "CC"):
+        return True
+    if kod in ("DC", "DD"):
+        return float(ortalama) >= 2.00
+    return False
+
+
+def dersi_hesapla(ders):
+    """Bir dersin ağırlıklı puanını, harf notunu ve bitip bitmediğini hesaplar."""
+    kalemler = ders.get("components", [])
+    toplam_agirlik = 0.0
+    girilen_agirlik = 0.0
+    toplanan_puan = 0.0
+    hepsi_girildi = len(kalemler) > 0
+
+    for k in kalemler:
+        toplam_agirlik += k["weight"]
+        if k["score"] is not None:
+            girilen_agirlik += k["weight"]
+            toplanan_puan += (k["score"] * k["weight"]) / 100.0
+        else:
+            hepsi_girildi = False
+
+    tamamlandi = hepsi_girildi and abs(toplam_agirlik - 100.0) <= 0.01
+    mevcut_ort = round((toplanan_puan / girilen_agirlik) * 100.0, 2) if girilen_agirlik > 0 else None
+
+    if tamamlandi:
+        final_puan = round(toplanan_puan, 2)
+        bilgi = puandan_harf_notu(final_puan)
+        harf = bilgi["letter"]
+        katsayi = bilgi["point"]
+        durum = bilgi["status"]
+    else:
+        final_puan = None
+        harf = "-"
+        katsayi = None
+        durum = "Devam Ediyor"
+
+    return {
+        "course_id": ders["id"],
+        "total_weight": round(toplam_agirlik, 2),
+        "entered_weight": round(girilen_agirlik, 2),
+        "earned_points": round(toplanan_puan, 2),
+        "is_complete": tamamlandi,
+        "current_average": mevcut_ort,
+        "final_score": final_puan,
+        "letter": harf,
+        "point": katsayi,
+        "status": durum,
+    }
+
+
+def ortalama_hesapla(dersler):
+    """Verilen ders listesi için kredi ağırlıklı ortalama (4.00 üzerinden) hesaplar."""
+    toplam_puan = 0.0
+    toplam_kredi = 0.0
+    tamamlanan = 0
+
+    for ders in dersler:
+        sonuc = dersi_hesapla(ders)
+        if sonuc["is_complete"] and sonuc["point"] is not None and ders["credits"] > 0:
+            toplam_puan += sonuc["point"] * ders["credits"]
+            toplam_kredi += ders["credits"]
+            tamamlanan += 1
+
+    ort = round(toplam_puan / toplam_kredi, 2) if toplam_kredi > 0 else 0.0
+    return {
+        "gpa": ort,
+        "total_credits": round(toplam_kredi, 2),
+        "completed_courses": tamamlanan,
+        "total_courses": len(dersler),
+    }
+
+
+def donem_ozetleri(donemler, tum_dersler):
+    """Her dönem için DNO özet listesini döndürür."""
+    ozetler = []
+    for donem in donemler:
+        donem_dersleri = [d for d in tum_dersler if d["term_id"] == donem["id"]]
+        hesap = ortalama_hesapla(donem_dersleri)
+        ozetler.append({
+            "term": donem,
+            "label": donem["label"],
+            "gpa": hesap["gpa"],
+            "total_credits": hesap["total_credits"],
+            "completed_courses": hesap["completed_courses"],
+            "total_courses": hesap["total_courses"],
+        })
+    return ozetler
+
+
+def sene_sonu_ozetleri(donemler, tum_dersler):
+    """Aynı sınıfın Güz ve Bahar dönemlerini birleştirerek Sene Sonu ortalaması üretir."""
+    donem_sozlugu = {}
+    gruplar = {}
+    for donem in donemler:
+        donem_sozlugu[donem["id"]] = donem
+        anahtar = (donem["year_number"], donem["academic_year"])
+        if anahtar not in gruplar:
+            gruplar[anahtar] = []
+
+    for ders in tum_dersler:
+        donem = donem_sozlugu.get(ders["term_id"])
+        if donem is not None:
+            anahtar = (donem["year_number"], donem["academic_year"])
+            gruplar[anahtar].append(ders)
+
+    ozetler = []
+    for (sinif, yil), ders_listesi in sorted(gruplar.items()):
+        hesap = ortalama_hesapla(ders_listesi)
+        ozetler.append({
+            "year_number": sinif,
+            "academic_year": yil,
+            "label": f"{sinif}. Sınıf Sene Sonu ({yil})",
+            "gpa": hesap["gpa"],
+            "total_credits": hesap["total_credits"],
+            "completed_courses": hesap["completed_courses"],
+            "total_courses": hesap["total_courses"],
+        })
+    return ozetler
+
+
+def gano_hesapla(tum_dersler):
+    """Tüm tamamlanan dersler üzerinden GANO hesaplar."""
+    return ortalama_hesapla(tum_dersler)
+
+
+def _final_durumu_sinifla(gereken):
+    if gereken <= 0:
+        return "Garanti"
+    if gereken <= 75:
+        return "Ulaşılabilir"
+    if gereken <= 100:
+        return "Zorlayıcı"
+    return "İmkânsız"
+
+
+def final_hedefi_hesapla(bilesenler, ozel_hedef=None):
+    """Vize ve quiz notlarına göre finalden kaç alınması gerektiğini hesaplar."""
+    final_agirlik = 0.0
+    toplanan = 0.0
+    eksik_ara_agirlik = 0.0
+
+    for k in bilesenler:
+        if k["kind"] == "final":
+            final_agirlik += k["weight"]
+        else:
+            if k["score"] is not None:
+                toplanan += (k["score"] * k["weight"]) / 100.0
+            else:
+                eksik_ara_agirlik += k["weight"]
+
+    if final_agirlik <= 0:
+        return {
+            "has_final": False,
+            "final_weight": 0.0,
+            "earned_points": round(toplanan, 2),
+            "missing_non_final_weight": round(eksik_ara_agirlik, 2),
+            "targets": [],
+            "custom_result": None,
+        }
+
+    katsayi = final_agirlik / 100.0
+    hedefler = []
+    # DD'den AA'ya sirala (en dusuk gecme notundan en yuksege)
+    gecer_notlar = [satir for satir in GAZI_NOT_TABLOSU if satir[0] in ("DD", "DC", "CC", "CB", "BB", "BA", "AA")]
+    gecer_notlar.reverse()
+
+    for harf, puan_katsayi, alt_puan, _ust, _durum in gecer_notlar:
+        ham_gereken = (alt_puan - toplanan) / katsayi
+        gereken = 0.0 if ham_gereken <= 0 else round(ham_gereken, 2)
+        hedefler.append({
+            "letter": harf,
+            "point": puan_katsayi,
+            "min_total": alt_puan,
+            "required_final": gereken,
+            "status": _final_durumu_sinifla(ham_gereken),
+        })
+
+    ozel_sonuc = None
+    if ozel_hedef is not None:
+        hedef_sayi = float(ozel_hedef)
+        ham_ozel = (hedef_sayi - toplanan) / katsayi
+        gereken_ozel = 0.0 if ham_ozel <= 0 else round(ham_ozel, 2)
+        harf_bilgi = puandan_harf_notu(hedef_sayi)
+        ozel_sonuc = {
+            "target_score": round(hedef_sayi, 2),
+            "letter": harf_bilgi["letter"],
+            "required_final": gereken_ozel,
+            "status": _final_durumu_sinifla(ham_ozel),
+        }
+
+    return {
+        "has_final": True,
+        "final_weight": round(final_agirlik, 2),
+        "earned_points": round(toplanan, 2),
+        "missing_non_final_weight": round(eksik_ara_agirlik, 2),
+        "targets": hedefler,
+        "custom_result": ozel_sonuc,
+    }
